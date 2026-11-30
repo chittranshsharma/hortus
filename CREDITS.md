@@ -24,6 +24,7 @@
 
 ## Procedural Three.js Models, Media & Typography
 - **Morpho Butterfly Wing Texture** (`src/garden3d/Creatures.tsx`): Procedurally painted canvas wing texture created in code; older `public/media/blue-morpho.png` (Gregory Phillips / Lycaon, [Morpho menelaus.png](https://commons.wikimedia.org/wiki/File:Morpho_menelaus.png), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)) is retained in `public/media/` only as an unused dormant file.
+- **On-Device Hand Tracking Runtime & Model** (`public/mediapipe/wasm/`, `public/mediapipe/hand_landmarker.task`): MediaPipe Tasks Vision (`@mediapipe/tasks-vision` v0.10.17) and `hand_landmarker.task` by Google MediaPipe, self-hosted locally, licensed under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0).
 - **Articulated Garden Cat & Cat Toys** (`src/garden3d/GardenCat.tsx`, `src/garden3d/CatToys.tsx`): Sculpted procedural Three.js tabby cat, yarn ball, and feather wand with canvas fur textures and a fresnel rim shader authored for this project.
 - **Reference & WebGL Fallback Image** (`public/media/garden.png`): AI-generated with OpenAI image generation for this project. Depicts a synthetic late-afternoon cottage garden with white lilies; not a real photograph.
 - **Lily Petal Albedo, Normal & Roughness** (`public/assets/textures/lily/petal_albedo.png`, `petal_normal.png`, `petal_roughness.png`): Derived from the AI-generated `public/media/garden.png` and enhanced procedurally for 3D petal mapping.

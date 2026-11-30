@@ -7,7 +7,7 @@ export interface FeatureFlagsState {
   webgpuSupported: boolean;
 }
 
-export const HAND_ASSETS_READY = false;
+export const HAND_ASSETS_READY = true;
 
 export async function probeFeatureCapabilities(): Promise<FeatureFlagsState> {
   const hasMedia =

@@ -11,6 +11,8 @@ interface GardenOverlayProps {
   anyPropsTipped: boolean;
   breathSupported: boolean;
   breathEnabled: boolean;
+  handSupported: boolean;
+  handEnabled: boolean;
   paused: boolean;
   rainEnabled: boolean;
   photoMode: boolean;
@@ -29,6 +31,7 @@ interface GardenOverlayProps {
   onClearLanterns: () => void;
   onResetProps: () => void;
   onToggleBreath: () => void;
+  onToggleHand: () => void;
   onTogglePause: () => void;
   onSendBreeze: () => void;
   onWaterGarden: () => void;
@@ -51,6 +54,8 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     anyPropsTipped,
     breathSupported,
     breathEnabled,
+    handSupported,
+    handEnabled,
     paused,
     rainEnabled,
     photoMode,
@@ -69,6 +74,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onClearLanterns,
     onResetProps,
     onToggleBreath,
+    onToggleHand,
     onTogglePause,
     onSendBreeze,
     onWaterGarden,
@@ -294,6 +300,17 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
                   aria-label={breathEnabled ? 'Stop microphone breath wind' : 'Blow wind with microphone'}
                 >
                   Blow wind
+                </button>
+              )}
+              {handSupported && (
+                <button
+                  type="button"
+                  className={`ctrl-btn${handEnabled ? ' is-active' : ''}`}
+                  onClick={onToggleHand}
+                  aria-pressed={handEnabled}
+                  aria-label={handEnabled ? 'Stop camera hand tracking' : 'Reach in with hand tracking'}
+                >
+                  Reach in
                 </button>
               )}
               {roamed && (

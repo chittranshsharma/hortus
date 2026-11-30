@@ -198,6 +198,7 @@ interface SingleLilyProps {
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
   wetnessRef: React.MutableRefObject<number>;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
+  inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   bloomValuesRef: React.MutableRefObject<number[]>;
   parts: SharedLilyParts;
   paused: boolean;
@@ -212,6 +213,7 @@ function SingleLily({
   lightStateRef,
   wetnessRef,
   pointerRef,
+  inputChannelRef,
   bloomValuesRef,
   parts,
   paused,
@@ -236,6 +238,7 @@ function SingleLily({
   const nodRef = useRef(0);
   const nodVelRef = useRef(0);
   const lastToggleTsRef = useRef(0);
+  const lastPinchSeqRef = useRef(0);
   const holdTimerRef = useRef<number | null>(null);
   const holdingRef = useRef(false);
   const holdTriggeredRef = useRef(false);
@@ -345,6 +348,24 @@ function SingleLily({
   useFrame((_, dt) => {
     bloomValuesRef.current[spec.id] = bloomRef.current;
     if (paused) return;
+
+    const ch = inputChannelRef?.current;
+    if (ch && ch.lilyToggleSeq !== lastPinchSeqRef.current) {
+      lastPinchSeqRef.current = ch.lilyToggleSeq;
+      const dist = Math.hypot(ch.lilyToggleX - headWorldVec.x, ch.lilyToggleZ - headWorldVec.z);
+      if (dist < 0.72) {
+        isOpenGoalRef.current = !isOpenGoalRef.current;
+        if (isOpenGoalRef.current) {
+          onBloom(spec.id);
+          onScatterPetals(headWorldVec);
+          nodVelRef.current += 0.9;
+          swayVelRef.current += 0.28;
+        } else {
+          nodVelRef.current -= 0.45;
+          swayVelRef.current -= 0.22;
+        }
+      }
+    }
 
     const safeDt = Math.min(dt, 0.05);
     const windDisp = wind.sample(spec.x);
@@ -839,6 +860,7 @@ export function LilyGardenBed({
           lightStateRef={lightStateRef}
           wetnessRef={wetnessRef}
           pointerRef={pointerRef}
+          inputChannelRef={inputChannelRef}
           bloomValuesRef={bloomValuesRef}
           parts={parts}
           paused={paused}

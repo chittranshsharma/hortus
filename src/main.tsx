@@ -34,6 +34,7 @@ import './style.css';
 const LazyGardenScene = React.lazy(() => import('./garden3d/GardenScene'));
 const LazyNoteDialog = React.lazy(() => import('./components/NoteDialog'));
 const LazyBreathPill = React.lazy(() => import('./features/breath/BreathPill'));
+const LazyHandPill = React.lazy(() => import('./features/hand/HandPill'));
 
 function checkWebGL(): boolean {
   try {
@@ -92,6 +93,7 @@ const App: React.FC = () => {
     webgpuSupported: false,
   });
   const [breathEnabled, setBreathEnabled] = useState<boolean>(false);
+  const [handEnabled, setHandEnabled] = useState<boolean>(false);
   const statsRef = useRef<DevStats>({
     fps: 60,
     frameMs: 16.6,
@@ -413,6 +415,22 @@ const App: React.FC = () => {
     },
     [handleDiscover]
   );
+  const handleToggleHand = useCallback(() => {
+    setHandEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        handleDiscover('Raise a hand to sweep grass wind, pinch lilies, perch the butterfly, or pet the cat.');
+      }
+      return next;
+    });
+  }, [handleDiscover]);
+  const handleDisableHand = useCallback(
+    (errMsg?: string) => {
+      setHandEnabled(false);
+      if (errMsg) handleDiscover(errMsg);
+    },
+    [handleDiscover]
+  );
   const handleOpenNote = useCallback(() => setNoteOpen(true), []);
   const handleCloseNote = useCallback(() => setNoteOpen(false), []);
 
@@ -484,6 +502,19 @@ const App: React.FC = () => {
         </FeatureErrorBoundary>
       )}
 
+      {handEnabled && !photoMode && (
+        <FeatureErrorBoundary name="Hand tracking" onFailure={handleDisableHand}>
+          <Suspense fallback={null}>
+            <LazyHandPill
+              active={handEnabled}
+              paused={paused || reduced}
+              inputChannelRef={inputChannelRef}
+              onDisable={handleDisableHand}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
+      )}
+
       <GardenOverlay
         preset={preset}
         toolMode={toolMode}
@@ -493,6 +524,8 @@ const App: React.FC = () => {
         anyPropsTipped={anyPropsTipped}
         breathSupported={featureFlags.breathSupported}
         breathEnabled={breathEnabled}
+        handSupported={featureFlags.handSupported}
+        handEnabled={handEnabled}
         paused={paused}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
@@ -511,6 +544,7 @@ const App: React.FC = () => {
         onClearLanterns={handleClearLanterns}
         onResetProps={handleResetProps}
         onToggleBreath={handleToggleBreath}
+        onToggleHand={handleToggleHand}
         onTogglePause={handleTogglePause}
         onSendBreeze={handleSendBreeze}
         onWaterGarden={handleWaterGarden}

@@ -26,6 +26,9 @@ export interface SharedInputChannel {
   handActive: boolean;
   handPinching: boolean;
   handIndexSteady: boolean;
+  handNdcX: number;
+  handNdcY: number;
+  handGesture: 'open' | 'pinch' | 'point' | 'none';
   handWorldX: number;
   handWorldY: number;
   handWorldZ: number;
@@ -34,6 +37,11 @@ export interface SharedInputChannel {
   breathCalibrating: boolean;
   breathLevel: number;
   humLevel: number;
+  /** Latest queued pinch toggle / toy target read without extra allocations */
+  lilyToggleSeq: number;
+  lilyToggleX: number;
+  lilyToggleY: number;
+  lilyToggleZ: number;
   /** Ring buffer of discrete intents (max 16 slots, zero allocations) */
   ringCapacity: number;
   writeIdx: number;
@@ -64,6 +72,9 @@ export function createSharedInputChannel(): SharedInputChannel {
     handActive: false,
     handPinching: false,
     handIndexSteady: false,
+    handNdcX: 0,
+    handNdcY: 0,
+    handGesture: 'none',
     handWorldX: 0,
     handWorldY: 1.0,
     handWorldZ: 0.2,
@@ -71,6 +82,10 @@ export function createSharedInputChannel(): SharedInputChannel {
     breathCalibrating: false,
     breathLevel: 0,
     humLevel: 0,
+    lilyToggleSeq: 0,
+    lilyToggleX: 0,
+    lilyToggleY: 0,
+    lilyToggleZ: 0,
     ringCapacity: cap,
     writeIdx: 0,
     readIdx: 0,

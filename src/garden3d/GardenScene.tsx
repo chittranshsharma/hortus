@@ -39,6 +39,7 @@ import {
 } from './Creatures';
 import { WeatherAndWater } from './WeatherAndWater';
 import { CameraController, WindInteraction } from './Interactions';
+import { HandRing } from './HandRing';
 import { PostProcessing } from './PostProcessing';
 import {
   CinematicIntro,
@@ -450,6 +451,8 @@ function SceneInner({
         wetnessRef={wetnessRef}
         paused={paused}
       />
+
+      <HandRing inputChannelRef={inputChannelRef} />
 
       <PostProcessing
         quality={quality}

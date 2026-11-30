@@ -370,6 +370,15 @@ export function WindInteraction({
         toy.treatActive = true;
         toy.treatAge = 0;
         toy.treatPos.set(ev.x, getTerrainHeight(ev.x, ev.z) + 0.015, ev.z);
+      } else if (ev.type === 'grab_toy') {
+        const toy = toyStateRef.current;
+        if (toy.ballActive) {
+          const dx = ev.x - toy.ballPos.x;
+          const dz = ev.z - toy.ballPos.z;
+          if (Math.hypot(dx, dz) < 0.85) {
+            toy.ballVel.set(-dx * 2.1 + (Math.random() - 0.5) * 0.9, 1.35, -dz * 2.1 + (Math.random() - 0.5) * 0.9);
+          }
+        }
       }
     });
   });
