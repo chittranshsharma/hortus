@@ -16,7 +16,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress, visible 
       className={`loading-screen${visible ? '' : ' is-hidden'}`}
       aria-live="polite"
       aria-hidden={!visible}
-      aria-label={`Loading garden, ${pct}%`}
+      aria-label={`Loading ${SITE_NAME}, ${pct}%`}
     >
       <div className="loading-wordmark">{SITE_NAME}</div>
       <div className="loading-bar-wrap">

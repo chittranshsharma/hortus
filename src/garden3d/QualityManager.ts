@@ -14,6 +14,9 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
         dof: false,
         bloom: false,
         antialias: false,
+        maxPlantedLilies: 5,
+        maxLanterns: 3,
+        maxLanternLights: 2,
       };
     case 'medium':
       return {
@@ -26,6 +29,9 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
         dof: false,
         bloom: true,
         antialias: false,
+        maxPlantedLilies: 8,
+        maxLanterns: 5,
+        maxLanternLights: 2,
       };
     case 'high':
       return {
@@ -38,6 +44,9 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
         dof: false,
         bloom: true,
         antialias: true,
+        maxPlantedLilies: 12,
+        maxLanterns: 8,
+        maxLanternLights: 3,
       };
     case 'ultra':
       return {
@@ -47,9 +56,12 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
         shadowMapSize: 1024,
         shadowType: THREE.PCFShadowMap,
         postProcessing: true,
-        dof: false,
+        dof: true,
         bloom: true,
         antialias: true,
+        maxPlantedLilies: 12,
+        maxLanterns: 8,
+        maxLanternLights: 3,
       };
   }
 }

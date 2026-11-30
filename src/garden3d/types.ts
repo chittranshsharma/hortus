@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
 import type { TimePresetId } from '../config';
 
+export type RendererBackend = 'webgl2' | 'webgpu';
+
 export interface QualityTier {
   label: 'low' | 'medium' | 'high' | 'ultra';
   dpr: number;
@@ -11,6 +13,9 @@ export interface QualityTier {
   dof: boolean;
   bloom: boolean;
   antialias: boolean;
+  maxPlantedLilies: number;
+  maxLanterns: number;
+  maxLanternLights: number;
 }
 
 export interface PointerTelemetry {
@@ -28,15 +33,10 @@ export interface PointerTelemetry {
 }
 
 export interface InterpolatedLightState {
-  /** Normalized daylight -> night factor (0=day, 1=night) */
   nightFactor: number;
-  /** Firefly visibility (evening & night) */
   fireflyAlpha: number;
-  /** Morning dew boost */
   morningDew: number;
-  /** Cottage window warm glow */
   windowGlow: number;
-  /** Active target preset */
   targetPreset: TimePresetId;
 }
 
@@ -46,6 +46,8 @@ export interface DevStats {
   calls: number;
   triangles: number;
   tier: string;
+  renderer: RendererBackend;
 }
 
+export type ToolMode = 'none' | 'plant' | 'lanterns' | 'ball' | 'feather';
 export type ToyMode = 'none' | 'ball' | 'feather';

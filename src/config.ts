@@ -1,7 +1,5 @@
-// Editable project identity & hidden folded note message
-export const SITE_NAME = 'The Lily Hour';
-export const SITE_HEADLINE_TOP = 'Lilies';
-export const SITE_HEADLINE_EM = 'at four.';
+// Editable project branding & personal note message
+export const SITE_NAME = 'Hortus';
 
 export const MESSAGE =
   'You asked for a flower and a garden.\nI made you a place to come back to\nwhenever you want to find me.';

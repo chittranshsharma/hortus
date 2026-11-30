@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { WindSystem } from './WindSystem';
 import { LILY_PLACEMENTS } from './Lilies';
 import { getTerrainHeight } from './terrainHeight';
 import type { InterpolatedLightState, PointerTelemetry } from './types';
+import type { SharedInputChannel } from './InputIntents';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
@@ -35,9 +36,102 @@ function buildWingHalfGeo(side: -1 | 1): THREE.BufferGeometry {
   return geo;
 }
 
+/** Original procedurally painted iridescent Morpho butterfly wing texture */
+function makeProceduralButterflyTex(anisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  const drawHalfWing = (sign: -1 | 1) => {
+    ctx.save();
+    ctx.translate(w * 0.5, h * 0.52);
+    ctx.scale(sign, 1);
+
+    // Forewing + Hindwing organic silhouette
+    const path = new Path2D();
+    path.moveTo(0, -34);
+    path.bezierCurveTo(64, -155, 198, -220, 242, -118);
+    path.bezierCurveTo(254, -55, 224, -8, 178, 14);
+    path.bezierCurveTo(222, 42, 212, 138, 135, 192);
+    path.bezierCurveTo(75, 224, 24, 176, 0, 102);
+    path.closePath();
+
+    // Soft outer dark charcoal wing margin
+    ctx.fillStyle = '#17151c';
+    ctx.fill(path);
+
+    // Inner iridescent morpho sapphire-cerulean gradient
+    ctx.save();
+    ctx.clip(path);
+    const blueGrad = ctx.createRadialGradient(28, 10, 16, 110, -10, 215);
+    blueGrad.addColorStop(0, '#0e4fa8');
+    blueGrad.addColorStop(0.28, '#178be6');
+    blueGrad.addColorStop(0.62, '#35b7ff');
+    blueGrad.addColorStop(0.8, '#0c3f7e');
+    blueGrad.addColorStop(0.92, 'rgba(18, 18, 26, 0.96)');
+    blueGrad.addColorStop(1, 'rgba(18, 18, 26, 1)');
+
+    ctx.beginPath();
+    ctx.ellipse(98, -14, 118, 152, -0.22, 0, Math.PI * 2);
+    ctx.fillStyle = blueGrad;
+    ctx.fill();
+
+    // Subtle dark wing venation lines radiating from thorax
+    ctx.strokeStyle = 'rgba(14, 18, 28, 0.65)';
+    ctx.lineWidth = 3.2;
+    const veins: Array<[number, number, number, number, number, number]> = [
+      [0, -12, 72, -88, 215, -125],
+      [0, -4, 92, -52, 212, -62],
+      [0, 6, 85, -14, 188, -16],
+      [0, 16, 75, 22, 162, 58],
+      [0, 24, 62, 68, 132, 152],
+      [0, 32, 44, 98, 72, 176],
+    ];
+    for (const [x0, y0, x1, y1, x2, y2] of veins) {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(x1, y1, x2, y2);
+      ctx.stroke();
+    }
+
+    // Ivory marginal flecks inside dark velvet border
+    ctx.fillStyle = 'rgba(248, 244, 228, 0.9)';
+    const spots: Array<[number, number, number]> = [
+      [212, -110, 4.5],
+      [224, -84, 4.0],
+      [216, -54, 4.2],
+      [196, -24, 3.8],
+      [172, 45, 4.0],
+      [162, 86, 4.2],
+      [142, 128, 4.0],
+      [112, 164, 3.8],
+    ];
+    for (const [sx, sy, r] of spots) {
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, r, r * 1.4, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.restore();
+  };
+
+  drawHalfWing(1);
+  drawHalfWing(-1);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
 interface ButterflyProps {
   wind: WindSystem;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
+  inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   lilyPositions: THREE.Vector3[];
   bloomValuesRef: React.MutableRefObject<number[]>;
   butterflyPosRef: React.MutableRefObject<THREE.Vector3>;
@@ -47,6 +141,7 @@ interface ButterflyProps {
 export function Butterfly({
   wind,
   pointerRef,
+  inputChannelRef,
   lilyPositions,
   bloomValuesRef,
   butterflyPosRef,
@@ -72,23 +167,10 @@ export function Butterfly({
   const scratchDelta = useMemo(() => new THREE.Vector3(), []);
   const scratchSteer = useMemo(() => new THREE.Vector3(), []);
 
-  const [wingTex, setWingTex] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    let active = true;
-    const loader = new THREE.TextureLoader();
-    loader.load('/media/blue-morpho.png', (tex) => {
-      if (!active) {
-        tex.dispose();
-        return;
-      }
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
-      setWingTex(tex);
-    });
-    return () => {
-      active = false;
-    };
-  }, [gl]);
+  const wingTex = useMemo(
+    () => makeProceduralButterflyTex(Math.min(8, gl.capabilities.getMaxAnisotropy())),
+    [gl]
+  );
 
   const leftGeo = useMemo(() => buildWingHalfGeo(-1), []);
   const rightGeo = useMemo(() => buildWingHalfGeo(1), []);
@@ -98,10 +180,10 @@ export function Butterfly({
       new THREE.MeshStandardMaterial({
         map: wingTex,
         transparent: true,
-        alphaTest: 0.18,
+        alphaTest: 0.16,
         side: THREE.DoubleSide,
-        roughness: 0.35,
-        metalness: 0.14,
+        roughness: 0.32,
+        metalness: 0.16,
       }),
     [wingTex]
   );
@@ -111,7 +193,7 @@ export function Butterfly({
       leftGeo.dispose();
       rightGeo.dispose();
       wingMat.dispose();
-      wingTex?.dispose();
+      wingTex.dispose();
     };
   }, [leftGeo, rightGeo, wingMat, wingTex]);
 
@@ -137,9 +219,30 @@ export function Butterfly({
       perchedRef.current = false;
     }
 
-    const pointerIdle = !ptr.inside || ptr.idleSeconds > 3.5;
+    const hand = inputChannelRef?.current;
+    const handLanding = Boolean(hand?.handActive && hand.handIndexSteady);
+    const pointerIdle = (!ptr.inside || ptr.idleSeconds > 3.5) && !hand?.handActive;
 
-    if (pointerIdle && lilyPositions.length > 0) {
+    if (handLanding && hand) {
+      // Stage 6 gesture: perch right onto the tracked index fingertip
+      scratchTarget.set(
+        clamp(hand.handWorldX, -5.5, 5.5),
+        clamp(hand.handWorldY + 0.08, 0.35, 2.8),
+        clamp(hand.handWorldZ, -6.5, 4.5)
+      );
+      scratchDelta.subVectors(scratchTarget, pos);
+      const dist = scratchDelta.length();
+      if (dist < 0.08) {
+        perchedRef.current = true;
+        vel.multiplyScalar(Math.exp(-8 * safeDt));
+        pos.lerp(scratchTarget, clamp(safeDt * 5, 0, 1));
+        flapSpeedRef.current = lerp(flapSpeedRef.current, 1.8, safeDt * 3.5);
+      } else {
+        perchedRef.current = false;
+        scratchSteer.copy(scratchDelta).normalize().multiplyScalar(clamp(dist * 1.8, 0.8, 2.4));
+        flapSpeedRef.current = lerp(flapSpeedRef.current, 9.0, safeDt * 3);
+      }
+    } else if (pointerIdle && lilyPositions.length > 0) {
       // Find a currently open lily (prefer closest open bloom)
       let bestIdx = -1;
       let bestDistSq = 9999;
@@ -175,10 +278,12 @@ export function Butterfly({
         flapSpeedRef.current = lerp(flapSpeedRef.current, 8.5, safeDt * 3);
       }
     } else {
-      // Continuous cursor follow with organic flutter & circling orbit
+      // Continuous cursor or hand follow with organic flutter & circling orbit
       perchedRef.current = false;
-      const baseX = clamp(ptr.worldX, -2.3, 2.6);
-      const baseZ = clamp(ptr.worldZ, -2.6, 1.8);
+      const followX = hand?.handActive ? hand.handWorldX : ptr.worldX;
+      const followZ = hand?.handActive ? hand.handWorldZ : ptr.worldZ;
+      const baseX = clamp(followX, -6.5, 6.5);
+      const baseZ = clamp(followZ, -7.5, 5.5);
       const groundAtTarget = getTerrainHeight(baseX, baseZ);
       const baseY = clamp(Math.max(groundAtTarget + 0.52, 0.92 + Math.sin(t * 1.3) * 0.16), 0.55, 2.25);
 
@@ -215,9 +320,9 @@ export function Butterfly({
     }
 
     const groundNow = getTerrainHeight(pos.x, pos.z);
-    pos.x = clamp(pos.x, -2.4, 2.8);
-    pos.y = clamp(pos.y, groundNow + 0.32, 2.35);
-    pos.z = clamp(pos.z, -2.8, 1.95);
+    pos.x = clamp(pos.x, -7.0, 7.0);
+    pos.y = clamp(pos.y, groundNow + 0.32, 2.8);
+    pos.z = clamp(pos.z, -8.0, 6.0);
     butterflyPosRef.current.copy(pos);
 
     if (groupRef.current) {
@@ -662,9 +767,11 @@ export function WallSnail({
 
 export function PollenMotes({
   lightStateRef,
+  inputChannelRef,
   paused,
 }: {
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
+  inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   paused: boolean;
 }) {
   const count = 48;
@@ -691,7 +798,10 @@ export function PollenMotes({
     const t = elapsedRef.current;
 
     if (matRef.current) {
-      matRef.current.opacity = Math.max(0.18, 0.72 * (1 - lightStateRef.current.nightFactor * 0.75));
+      const humPulse = inputChannelRef?.current?.humLevel ?? 0;
+      const nightMix = 1 - lightStateRef.current.nightFactor * 0.75;
+      matRef.current.opacity = clamp(0.18 + 0.54 * nightMix + humPulse * 0.28, 0.18, 0.98);
+      matRef.current.emissiveIntensity = 0.45 + humPulse * 1.4;
     }
 
     for (let i = 0; i < data.length; i++) {
@@ -784,9 +894,11 @@ export function CanopyDrifters({ wind, paused }: { wind: WindSystem; paused: boo
 
 export function Fireflies({
   lightStateRef,
+  inputChannelRef,
   paused,
 }: {
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
+  inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   paused: boolean;
 }) {
   const count = 26;
@@ -813,7 +925,9 @@ export function Fireflies({
     if (!vis || paused) return;
 
     if (matRef.current) {
-      matRef.current.opacity = opacity;
+      const humPulse = inputChannelRef?.current?.humLevel ?? 0;
+      matRef.current.opacity = clamp(opacity + humPulse * 0.35, 0, 1);
+      matRef.current.emissiveIntensity = 2.8 + humPulse * 2.4;
     }
 
     const safeDt = Math.min(dt, 0.05);

@@ -369,6 +369,14 @@ function PolyHavenModels({ onWaterGarden }: { onWaterGarden: () => void }) {
       prep(periwinkle.scene, 1.9, -2.3, 1.55, 2.1),
       prep(periwinkle.scene, -0.65, -2.1, 1.65, 0.5),
       prep(celandine.scene, -0.25, -0.8, 2.1, 1.0),
+      // Right gravel path shrubs, outer orchard ferns & perimeter greenery for 360-degree roam
+      prep(shrub3.scene, -4.6, -1.8, 2.4, 1.4, true),
+      prep(shrub3.scene, -4.2, -7.2, 2.7, 0.7, true),
+      prep(shrub3.scene, -0.6, -7.8, 2.5, 2.6, true),
+      prep(shrub3.scene, 3.6, -1.2, 2.2, 1.8),
+      prep(shrub3.scene, 5.4, -3.4, 2.6, 0.4),
+      prep(fern.scene, -3.4, -5.8, 1.5, 1.1),
+      prep(fern.scene, -2.5, 0.9, 1.35, 1.7),
       prep(celandine.scene, 1.6, 0.2, 2.0, 2.8),
       prep(sorrel.scene, -1.2, -1.1, 5.2, 1.2),
       prep(sorrel.scene, 2.05, -0.35, 4.8, 3.1),
@@ -437,19 +445,21 @@ function PolyHavenModels({ onWaterGarden }: { onWaterGarden: () => void }) {
   );
 }
 
-/** Mossy dry-stone boundary wall using Poly Haven mossy_stone_wall PBR + climbing ivy leaves */
+/** Mossy dry-stone boundary wall with an open garden archway leading to the outer meadow */
 export function StoneWall() {
   const stoneMat = usePbrMaterial('/assets/textures/mossy_stone_wall', [3.2, 1], 0.92, 1.25, true);
   const ivyRef = useRef<THREE.InstancedMesh>(null!);
 
+  // Leave a clean garden walkway archway around x = -1.85 for 360-degree roaming
   const segments = useMemo(
-    () =>
-      [-4.2, -1.8, 0.6, 2.9].map((x, idx) => ({
-        x,
-        z: -5.1 - Math.sin(idx * 0.6) * 0.1,
-        y: getTerrainHeight(x, -5.1) + 0.5,
-        rotY: (idx - 1.5) * 0.025,
-      })),
+    () => [
+      { x: -4.2, z: -5.1, y: getTerrainHeight(-4.2, -5.1) + 0.5, rotY: -0.04, width: 2.8 },
+      { x: 0.05, z: -5.08, y: getTerrainHeight(0.05, -5.08) + 0.5, rotY: 0.02, width: 2.2 },
+      { x: 2.25, z: -5.05, y: getTerrainHeight(2.25, -5.05) + 0.5, rotY: 0.04, width: 2.2 },
+      // Side low stone garden walls curving out cleanly for 360-degree enclosure
+      { x: -6.2, z: -3.2, y: getTerrainHeight(-6.2, -3.2) + 0.48, rotY: 1.32, width: 3.4 },
+      { x: 6.9, z: -3.5, y: getTerrainHeight(6.9, -3.5) + 0.48, rotY: -1.35, width: 3.6 },
+    ],
     []
   );
 
@@ -516,10 +526,10 @@ export function StoneWall() {
       {segments.map((seg, i) => (
         <group key={i} position={[seg.x, seg.y, seg.z]} rotation={[0, seg.rotY, 0]}>
           <mesh material={stoneMat} castShadow receiveShadow>
-            <boxGeometry args={[2.46, 1.06, 0.46]} />
+            <boxGeometry args={[seg.width, 1.06, 0.46]} />
           </mesh>
           <mesh material={stoneMat} position={[0, 0.55, 0]} castShadow receiveShadow>
-            <boxGeometry args={[2.5, 0.12, 0.54]} />
+            <boxGeometry args={[seg.width + 0.06, 0.12, 0.54]} />
           </mesh>
         </group>
       ))}
@@ -528,22 +538,26 @@ export function StoneWall() {
   );
 }
 
-/** Cottage corner with rustic stone, tiled roof, sash window & warm evening window glow */
+/** Complete 4-sided stone cottage architecture with gable roof, chimney, door & glowing sash windows */
 export function CottageCorner({
   lightStateRef,
 }: {
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
 }) {
-  const stoneMat = usePbrMaterial('/assets/textures/rustic_stone_wall', [2, 2.5], 0.9, 1.15, false);
-  const roofMat = usePbrMaterial('/assets/textures/roof_tiles_14', [2.5, 2], 0.85, 1.0, false);
+  const stoneMat = usePbrMaterial('/assets/textures/rustic_stone_wall', [2.2, 2.5], 0.9, 1.15, false);
+  const roofMat = usePbrMaterial('/assets/textures/roof_tiles_14', [2.6, 2], 0.85, 1.0, false);
   const baseY = useMemo(() => getTerrainHeight(4.5, -5.8) - 0.1, []);
   const glassMatRef = useRef<THREE.MeshPhysicalMaterial>(null!);
+  const sideGlassMatRef = useRef<THREE.MeshPhysicalMaterial>(null!);
   const windowLightRef = useRef<THREE.PointLight>(null!);
 
   useFrame(() => {
     const glow = lightStateRef.current.windowGlow;
     if (glassMatRef.current) {
       glassMatRef.current.emissiveIntensity = glow * 1.45;
+    }
+    if (sideGlassMatRef.current) {
+      sideGlassMatRef.current.emissiveIntensity = glow * 1.45;
     }
     if (windowLightRef.current) {
       windowLightRef.current.intensity = glow * 2.6;
@@ -552,14 +566,50 @@ export function CottageCorner({
 
   return (
     <group position={[4.5, baseY, -5.8]} rotation={[0, -0.32, 0]}>
+      {/* Main stone cottage body */}
       <mesh material={stoneMat} position={[0, 1.9, 0]} castShadow receiveShadow>
-        <boxGeometry args={[3.8, 3.8, 2.8]} />
+        <boxGeometry args={[4.2, 3.8, 3.6]} />
       </mesh>
-      <mesh material={roofMat} position={[0, 4.15, 0.1]} rotation={[0.42, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[4.2, 0.24, 3.4]} />
+      {/* Front & back pitched tiled gable roof slopes */}
+      <mesh material={roofMat} position={[0, 4.2, 0.85]} rotation={[0.48, 0, 0]} castShadow receiveShadow>
+        <boxGeometry args={[4.6, 0.22, 2.45]} />
+      </mesh>
+      <mesh material={roofMat} position={[0, 4.2, -0.85]} rotation={[-0.48, 0, 0]} castShadow receiveShadow>
+        <boxGeometry args={[4.6, 0.22, 2.45]} />
+      </mesh>
+      {/* Stone chimney */}
+      <mesh material={stoneMat} position={[1.45, 4.85, -0.25]} castShadow receiveShadow>
+        <boxGeometry args={[0.58, 1.5, 0.58]} />
+      </mesh>
+      {/* Oak cottage door overlooking gravel path */}
+      <group position={[-2.11, 1.05, 0.35]} rotation={[0, -Math.PI / 2, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[0.92, 1.96, 0.08]} />
+          <meshStandardMaterial color="#4e3722" roughness={0.82} />
+        </mesh>
+        <mesh position={[0.32, -0.05, 0.05]}>
+          <sphereGeometry args={[0.032, 8, 6]} />
+          <meshStandardMaterial color="#d2ab58" metalness={0.8} roughness={0.3} />
+        </mesh>
+        <mesh position={[0, -0.96, 0.28]} receiveShadow>
+          <boxGeometry args={[1.18, 0.14, 0.52]} />
+          <meshStandardMaterial color="#8d8374" roughness={0.85} />
+        </mesh>
+      </group>
+      {/* Back window so roaming 360° behind cottage looks finished */}
+      <mesh position={[0, 2.1, -1.81]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[0.88, 1.15]} />
+        <meshPhysicalMaterial
+          ref={sideGlassMatRef}
+          color="#152026"
+          emissive="#f4b35e"
+          emissiveIntensity={0}
+          roughness={0.08}
+          metalness={0.2}
+        />
       </mesh>
 
-      <group position={[-0.45, 2.0, 1.41]}>
+      <group position={[-0.45, 2.0, 1.81]}>
         <pointLight
           ref={windowLightRef}
           position={[0, 0, 0.45]}
@@ -613,65 +663,106 @@ export function CottageCorner({
   );
 }
 
-/** Hydrangea clusters & purple lavender spires near the cottage and wall */
+/** Instanced delicate cottage border blossoms & purple lavender spikes along the wall & cottage */
 export function CottageFlowers() {
-  const lavenderSpots: Array<[number, number]> = [
-    [1.4, -3.5],
-    [1.85, -3.15],
-    [2.25, -3.65],
-    [-0.45, -3.85],
-    [-1.05, -3.65],
-  ];
+  const flowerHeadRef = useRef<THREE.InstancedMesh>(null!);
+  const stemRef = useRef<THREE.InstancedMesh>(null!);
 
-  const hydrangeaSpots: Array<[number, number, number]> = [
-    [2.52, -2.75, 0.56],
-    [2.85, -3.05, 0.72],
-    [2.42, -3.25, 0.48],
-    [3.12, -3.45, 0.62],
-  ];
+  const blossomGeo = useMemo(() => new THREE.SphereGeometry(0.022, 6, 5), []);
+  const spikeGeo = useMemo(() => new THREE.CapsuleGeometry(0.018, 0.16, 4, 6), []);
+  const blossomMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72 }),
+    []
+  );
+  const stemMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#395526', roughness: 0.86 }),
+    []
+  );
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    let bIdx = 0;
+    let sIdx = 0;
+
+    // Botanical hydrangea umbels made of dozens of tiny individual florets
+    const hydCenters: Array<[number, number, number]> = [
+      [2.52, -2.85, 0.34],
+      [2.85, -3.15, 0.46],
+      [2.38, -3.3, 0.28],
+      [3.12, -3.45, 0.4],
+    ];
+    if (flowerHeadRef.current) {
+      for (let h = 0; h < hydCenters.length; h++) {
+        const [cx, cz, hOff] = hydCenters[h];
+        const cy = getTerrainHeight(cx, cz) + hOff;
+        for (let k = 0; k < 22; k++) {
+          const phi = Math.acos(1 - (2 * (k + 0.5)) / 22);
+          const theta = Math.PI * (1 + Math.sqrt(5)) * k;
+          const rad = 0.08 + (k % 3) * 0.022;
+          dummy.position.set(
+            cx + Math.sin(phi) * Math.cos(theta) * rad,
+            cy + Math.cos(phi) * rad * 0.85,
+            cz + Math.sin(phi) * Math.sin(theta) * rad
+          );
+          dummy.scale.set(1.15, 0.75, 1.15);
+          dummy.rotation.set(k * 0.4, theta, 0);
+          dummy.updateMatrix();
+          flowerHeadRef.current.setMatrixAt(bIdx, dummy.matrix);
+          col.setRGB(0.84 + (k % 4) * 0.03, 0.55 + (k % 3) * 0.04, 0.69 + (k % 5) * 0.025);
+          flowerHeadRef.current.setColorAt(bIdx, col);
+          bIdx++;
+        }
+      }
+      flowerHeadRef.current.count = bIdx;
+      flowerHeadRef.current.instanceMatrix.needsUpdate = true;
+      if (flowerHeadRef.current.instanceColor) flowerHeadRef.current.instanceColor.needsUpdate = true;
+    }
+
+    // Lavender spikes
+    const lavSpots: Array<[number, number]> = [
+      [1.4, -3.5],
+      [1.85, -3.15],
+      [2.25, -3.65],
+      [-0.45, -3.85],
+      [-0.95, -3.65],
+    ];
+    if (stemRef.current) {
+      for (const [lx, lz] of lavSpots) {
+        const ly = getTerrainHeight(lx, lz);
+        for (let k = 0; k < 7; k++) {
+          const a = (k / 7) * Math.PI * 2;
+          dummy.position.set(
+            lx + Math.cos(a) * 0.09,
+            ly + 0.18 + (k % 2) * 0.05,
+            lz + Math.sin(a) * 0.09
+          );
+          dummy.rotation.set(Math.sin(a) * 0.14, 0, Math.cos(a) * 0.14);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          stemRef.current.setMatrixAt(sIdx, dummy.matrix);
+          col.setRGB(0.46 + (k % 3) * 0.04, 0.39 + (k % 2) * 0.04, 0.68 + (k % 3) * 0.03);
+          stemRef.current.setColorAt(sIdx, col);
+          sIdx++;
+        }
+      }
+      stemRef.current.count = sIdx;
+      stemRef.current.instanceMatrix.needsUpdate = true;
+      if (stemRef.current.instanceColor) stemRef.current.instanceColor.needsUpdate = true;
+    }
+
+    return () => {
+      blossomGeo.dispose();
+      spikeGeo.dispose();
+      blossomMat.dispose();
+      stemMat.dispose();
+    };
+  }, [blossomGeo, spikeGeo, blossomMat, stemMat]);
 
   return (
     <group>
-      {lavenderSpots.map(([x, z], i) => {
-        const y = getTerrainHeight(x, z);
-        return (
-          <group key={`lav-${i}`} position={[x, y, z]}>
-            {[0, 1, 2, 3, 4, 5, 6].map((k) => {
-              const a = (k / 7) * Math.PI * 2;
-              return (
-                <mesh
-                  key={k}
-                  position={[Math.cos(a) * 0.09, 0.25 + (k % 2) * 0.07, Math.sin(a) * 0.09]}
-                  rotation={[Math.sin(a) * 0.14, 0, Math.cos(a) * 0.14]}
-                >
-                  <capsuleGeometry args={[0.025, 0.2, 4, 6]} />
-                  <meshStandardMaterial color="#7d69ae" roughness={0.82} />
-                </mesh>
-              );
-            })}
-          </group>
-        );
-      })}
-
-      {hydrangeaSpots.map(([x, z, hOff], i) => {
-        const y = getTerrainHeight(x, z) + hOff;
-        return (
-          <group key={`hyd-${i}`} position={[x, y, z]}>
-            <mesh receiveShadow>
-              <dodecahedronGeometry args={[0.17, 1]} />
-              <meshStandardMaterial color="#d989ab" roughness={0.75} />
-            </mesh>
-            <mesh position={[0.1, -0.05, 0.07]}>
-              <dodecahedronGeometry args={[0.12, 1]} />
-              <meshStandardMaterial color="#c9779b" roughness={0.75} />
-            </mesh>
-            <mesh position={[-0.08, -0.1, 0.04]}>
-              <dodecahedronGeometry args={[0.15, 1]} />
-              <meshStandardMaterial color="#345622" roughness={0.85} />
-            </mesh>
-          </group>
-        );
-      })}
+      <instancedMesh ref={flowerHeadRef} args={[blossomGeo, blossomMat, 96]} receiveShadow />
+      <instancedMesh ref={stemRef} args={[spikeGeo, stemMat, 40]} receiveShadow />
     </group>
   );
 }

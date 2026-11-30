@@ -2,6 +2,7 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { createRoot } from 'react-dom/client';
 import { MESSAGE, SITE_NAME, type TimePresetId } from './config';
 import type { DevStats, ToyMode } from './garden3d/types';
+import { loadHortusState, saveHortusState } from './utils/storage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FallbackGarden } from './components/FallbackGarden';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -11,7 +12,6 @@ import './style.css';
 
 const LazyGardenScene = React.lazy(() => import('./garden3d/GardenScene'));
 const LazyNoteDialog = React.lazy(() => import('./components/NoteDialog'));
-const LazyCreditsDialog = React.lazy(() => import('./components/CreditsDialog'));
 
 function checkWebGL(): boolean {
   try {
@@ -27,21 +27,23 @@ function checkWebGL(): boolean {
 }
 
 const App: React.FC = () => {
+  const initialSavedRef = useRef(loadHortusState());
   const [webglOk, setWebglOk] = useState<boolean>(checkWebGL);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadProgress, setLoadProgress] = useState<number>(0.08);
   const [paused, setPaused] = useState<boolean>(false);
-  const [preset, setPreset] = useState<TimePresetId>('afternoon');
+  const [preset, setPreset] = useState<TimePresetId>(initialSavedRef.current.preset);
   const [toyMode, setToyMode] = useState<ToyMode>('none');
   const [wateringPulse, setWateringPulse] = useState<number>(0);
   const [rainEnabled, setRainEnabled] = useState<boolean>(false);
   const [photoMode, setPhotoMode] = useState<boolean>(false);
+  const [roamed, setRoamed] = useState<boolean>(false);
+  const [resetSignal, setResetSignal] = useState<number>(0);
   const [devStatsOpen, setDevStatsOpen] = useState<boolean>(false);
   const [bloomedLilies, setBloomedLilies] = useState<Set<number>>(() => new Set());
   const [discoveries, setDiscoveries] = useState<number>(0);
   const [discoveryText, setDiscoveryText] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState<boolean>(false);
-  const [creditsOpen, setCreditsOpen] = useState<boolean>(false);
   const [showNote, setShowNote] = useState<boolean>(false);
   const [hintVisible, setHintVisible] = useState<boolean>(true);
   const [reduced, setReduced] = useState<boolean>(() =>
@@ -54,11 +56,17 @@ const App: React.FC = () => {
     calls: 0,
     triangles: 0,
     tier: 'high',
+    renderer: 'webgl2',
   });
 
   useEffect(() => {
     document.title = SITE_NAME;
   }, []);
+
+  useEffect(() => {
+    const curr = loadHortusState();
+    saveHortusState({ ...curr, preset });
+  }, [preset]);
 
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
@@ -203,16 +211,19 @@ const App: React.FC = () => {
     ).__gardenSavePhoto?.();
     if (!dataUrl) return;
     const link = document.createElement('a');
-    link.download = `the-lily-hour-${preset}.png`;
+    link.download = `hortus-${preset}.png`;
     link.href = dataUrl;
     link.click();
   }, [preset]);
 
+  const handleResetView = useCallback(() => {
+    setResetSignal((s) => s + 1);
+    setRoamed(false);
+  }, []);
+
   const handleTogglePause = useCallback(() => setPaused((p) => !p), []);
   const handleOpenNote = useCallback(() => setNoteOpen(true), []);
   const handleCloseNote = useCallback(() => setNoteOpen(false), []);
-  const handleOpenCredits = useCallback(() => setCreditsOpen(true), []);
-  const handleCloseCredits = useCallback(() => setCreditsOpen(false), []);
 
   return (
     <div
@@ -230,6 +241,8 @@ const App: React.FC = () => {
               wateringPulse={wateringPulse}
               rainEnabled={rainEnabled}
               photoMode={photoMode}
+              resetSignal={resetSignal}
+              onRoamChange={setRoamed}
               statsRef={statsRef}
               onGust={handleGust}
               onLilyBloom={handleLilyBloom}
@@ -251,10 +264,12 @@ const App: React.FC = () => {
 
       <GardenOverlay
         preset={preset}
+        toolMode={toyMode}
         toyMode={toyMode}
         paused={paused}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
+        roamed={roamed}
         hintVisible={hintVisible}
         discoveryText={discoveryText}
         showNote={showNote}
@@ -268,19 +283,13 @@ const App: React.FC = () => {
         onToggleRain={handleToggleRain}
         onTogglePhotoMode={handleTogglePhotoMode}
         onSavePhoto={handleSavePhoto}
+        onResetView={handleResetView}
         onOpenNote={handleOpenNote}
-        onOpenCredits={handleOpenCredits}
       />
 
       {noteOpen && (
         <Suspense fallback={null}>
           <LazyNoteDialog message={MESSAGE} onClose={handleCloseNote} />
-        </Suspense>
-      )}
-
-      {creditsOpen && (
-        <Suspense fallback={null}>
-          <LazyCreditsDialog onClose={handleCloseCredits} />
         </Suspense>
       )}
     </div>

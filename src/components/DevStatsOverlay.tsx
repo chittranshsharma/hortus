@@ -27,6 +27,7 @@ export const DevStatsOverlay: React.FC<DevStatsOverlayProps> = ({ statsRef, visi
       <span>{snapshot.calls} calls</span>
       <span>{snapshot.triangles.toLocaleString()} tris</span>
       <span>tier: {snapshot.tier}</span>
+      <span>backend: {snapshot.renderer}</span>
     </aside>
   );
 };

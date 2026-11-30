@@ -27,6 +27,10 @@ import { WeatherAndWater } from './WeatherAndWater';
 import { CameraController, WindInteraction } from './Interactions';
 import { PostProcessing } from './PostProcessing';
 import { getTerrainHeight } from './terrainHeight';
+import {
+  createSharedInputChannel,
+  type SharedInputChannel,
+} from './InputIntents';
 import type {
   DevStats,
   InterpolatedLightState,
@@ -46,7 +50,10 @@ function SceneInner({
   wateringPulse,
   rainEnabled,
   photoMode,
+  resetSignal,
+  onRoamChange,
   statsRef,
+  inputChannelRef,
   onLilyBloom,
   onWaterGarden,
   onGust,
@@ -63,7 +70,10 @@ function SceneInner({
   wateringPulse: number;
   rainEnabled: boolean;
   photoMode: boolean;
+  resetSignal: number;
+  onRoamChange?: (roamed: boolean) => void;
   statsRef: React.MutableRefObject<DevStats>;
+  inputChannelRef: React.MutableRefObject<SharedInputChannel>;
   onLilyBloom: (id: number) => void;
   onWaterGarden: () => void;
   onGust: (normX: number, strength: number) => void;
@@ -103,6 +113,12 @@ function SceneInner({
   const butterflyPosRef = useRef(new THREE.Vector3(0.45, 1.38, 0.35));
   const beePosRef = useRef(new THREE.Vector3(0.2, 1.05, 0.6));
   const holdTargetRef = useRef<THREE.Vector3 | null>(null);
+  const introActiveRef = useRef(false);
+  const introPoseRef = useRef({
+    pos: new THREE.Vector3(0.45, 1.2, 2.8),
+    target: new THREE.Vector3(0.45, 0.86, -0.35),
+    handOffReady: false,
+  });
   const wetnessRef = useRef(0);
   const toyStateRef = useRef(createInitialToyState());
   const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
@@ -130,7 +146,6 @@ function SceneInner({
     };
   }, [gl]);
 
-  // Synchronous photo capture helper for "Save photo"
   useEffect(() => {
     const win = window as unknown as { __gardenSavePhoto?: () => string | null };
     win.__gardenSavePhoto = () => {
@@ -153,16 +168,17 @@ function SceneInner({
     holdTargetRef.current = target;
   }, []);
 
-  // Reset GPU counters once before EffectComposer + shadow passes render
+  const handleGroundAction = useCallback(() => false, []);
+
   useFrame(() => {
     gl.info.reset();
   }, -1);
 
-  // Capture complete frame metrics after EffectComposer finishes rendering at priority 1
   useFrame(() => {
     statsRef.current.calls = gl.info.render.calls;
     statsRef.current.triangles = gl.info.render.triangles;
     statsRef.current.tier = quality.label;
+    statsRef.current.renderer = 'webgl2';
   }, 2);
 
   useFrame((_, dt) => {
@@ -203,15 +219,22 @@ function SceneInner({
         paused={paused}
         reducedMotion={reducedMotion}
         holdTargetRef={holdTargetRef}
+        introActiveRef={introActiveRef}
+        introPoseRef={introPoseRef}
         pointerRef={pointerRef}
         toyStateRef={toyStateRef}
+        resetSignal={resetSignal}
+        onRoamChange={onRoamChange}
       />
       <WindInteraction
         wind={wind}
         paused={paused}
+        introActiveRef={introActiveRef}
         pointerRef={pointerRef}
+        inputChannelRef={inputChannelRef}
         toyStateRef={toyStateRef}
         onGust={onGust}
+        onGroundAction={handleGroundAction}
         onGroundRipple={handleGroundRipple}
       />
 
@@ -255,6 +278,7 @@ function SceneInner({
       <GardenCat
         wind={wind}
         pointerRef={pointerRef}
+        inputChannelRef={inputChannelRef}
         butterflyPosRef={butterflyPosRef}
         beePosRef={beePosRef}
         lightStateRef={lightStateRef}
@@ -266,6 +290,7 @@ function SceneInner({
       <Butterfly
         wind={wind}
         pointerRef={pointerRef}
+        inputChannelRef={inputChannelRef}
         lilyPositions={lilyWorldPositions}
         bloomValuesRef={bloomValuesRef}
         butterflyPosRef={butterflyPosRef}
@@ -282,9 +307,17 @@ function SceneInner({
       <Dragonfly paused={paused} />
       <WallSnail paused={paused} onDiscover={onDiscover} />
 
-      <PollenMotes lightStateRef={lightStateRef} paused={paused} />
+      <PollenMotes
+        lightStateRef={lightStateRef}
+        inputChannelRef={inputChannelRef}
+        paused={paused}
+      />
       <CanopyDrifters wind={wind} paused={paused} />
-      <Fireflies lightStateRef={lightStateRef} paused={paused} />
+      <Fireflies
+        lightStateRef={lightStateRef}
+        inputChannelRef={inputChannelRef}
+        paused={paused}
+      />
 
       <WeatherAndWater
         wateringPulse={wateringPulse}
@@ -311,6 +344,8 @@ interface GardenSceneProps {
   wateringPulse: number;
   rainEnabled: boolean;
   photoMode: boolean;
+  resetSignal: number;
+  onRoamChange?: (roamed: boolean) => void;
   statsRef: React.MutableRefObject<DevStats>;
   onGust: (normX: number, strength: number) => void;
   onLilyBloom: (id: number) => void;
@@ -329,6 +364,8 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   wateringPulse,
   rainEnabled,
   photoMode,
+  resetSignal,
+  onRoamChange,
   statsRef,
   onGust,
   onLilyBloom,
@@ -340,6 +377,7 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
 }) => {
   const [quality, setQuality] = useState<QualityTier>(() => detectQualityTier());
   const wind = useMemo(() => new WindSystem(), []);
+  const inputChannelRef = useRef<SharedInputChannel>(createSharedInputChannel());
 
   useEffect(() => {
     if (!onProgress) return;
@@ -406,7 +444,10 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
         wateringPulse={wateringPulse}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
+        resetSignal={resetSignal}
+        onRoamChange={onRoamChange}
         statsRef={statsRef}
+        inputChannelRef={inputChannelRef}
         onLilyBloom={onLilyBloom}
         onWaterGarden={onWaterGarden}
         onGust={handleGust}

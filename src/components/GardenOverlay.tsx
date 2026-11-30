@@ -1,19 +1,15 @@
 import React from 'react';
-import {
-  SITE_HEADLINE_EM,
-  SITE_HEADLINE_TOP,
-  SITE_NAME,
-  TIME_PRESETS,
-  type TimePresetId,
-} from '../config';
-import type { ToyMode } from '../garden3d/types';
+import { SITE_NAME, TIME_PRESETS, type TimePresetId } from '../config';
+import type { ToolMode, ToyMode } from '../garden3d/types';
 
 interface GardenOverlayProps {
   preset: TimePresetId;
+  toolMode: ToolMode;
   toyMode: ToyMode;
   paused: boolean;
   rainEnabled: boolean;
   photoMode: boolean;
+  roamed: boolean;
   hintVisible: boolean;
   discoveryText: string | null;
   showNote: boolean;
@@ -27,8 +23,8 @@ interface GardenOverlayProps {
   onToggleRain: () => void;
   onTogglePhotoMode: () => void;
   onSavePhoto: () => void;
+  onResetView: () => void;
   onOpenNote: () => void;
-  onOpenCredits: () => void;
 }
 
 export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
@@ -38,6 +34,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     paused,
     rainEnabled,
     photoMode,
+    roamed,
     hintVisible,
     discoveryText,
     showNote,
@@ -51,8 +48,8 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onToggleRain,
     onTogglePhotoMode,
     onSavePhoto,
+    onResetView,
     onOpenNote,
-    onOpenCredits,
   }) {
     const activePreset = TIME_PRESETS.find((p) => p.id === preset) ?? TIME_PRESETS[1];
 
@@ -71,13 +68,8 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
             </header>
 
             <section className="ui-intro" aria-hidden="true">
-              <h1 className="headline">
-                {SITE_HEADLINE_TOP}
-                <br />
-                <em>{SITE_HEADLINE_EM}</em>
-              </h1>
               <p className={`hint${hintVisible ? '' : ' hint-gone'}`}>
-                Drag to look · Swipe grass for breeze · Tap lilies to open or close · Toss a toy for the cat
+                Drag to orbit · WASD or double-click to roam · Swipe grass for breeze · Tap lilies or pet the cat
               </p>
             </section>
           </>
@@ -110,7 +102,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
           </div>
         ) : (
           <footer className="ui-footer">
-            <div className="dock-actions">
+            <div className="dock-group" role="group" aria-label="Garden tools">
               <button
                 type="button"
                 className="ctrl-btn"
@@ -177,7 +169,17 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               })}
             </div>
 
-            <div className="dock-actions">
+            <div className="dock-group" role="group" aria-label="Garden experience">
+              {roamed && (
+                <button
+                  type="button"
+                  className="ctrl-btn"
+                  onClick={onResetView}
+                  aria-label="Return camera to centerpiece garden view"
+                >
+                  Home
+                </button>
+              )}
               <button
                 type="button"
                 className="ctrl-btn"
@@ -203,14 +205,6 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               >
                 {paused ? 'Resume' : 'Pause'}
               </button>
-              <button
-                type="button"
-                className="ctrl-btn"
-                onClick={onOpenCredits}
-                aria-label="View asset credits and licenses"
-              >
-                Credits
-              </button>
             </div>
           </footer>
         )}
@@ -225,16 +219,6 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
             ✉
           </button>
         )}
-
-        <div className="attribution">
-          <a
-            href="https://commons.wikimedia.org/wiki/File:Morpho_menelaus.png"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Butterfly: Gregory Phillips · transparent edit by Lycaon · CC BY-SA 3.0
-          </a>
-        </div>
       </div>
     );
   }

@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { getSoilBedWeight, getTerrainHeight } from './terrainHeight';
+import { getTerrainHeight } from './terrainHeight';
 import type { WindSystem } from './WindSystem';
 import type { InterpolatedLightState, PointerTelemetry } from './types';
 import type { ToyState } from './CatToys';
+import type { SharedInputChannel } from './InputIntents';
 
 interface CatProps {
   wind: WindSystem;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
+  inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   butterflyPosRef: React.MutableRefObject<THREE.Vector3>;
   beePosRef: React.MutableRefObject<THREE.Vector3>;
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
@@ -150,29 +152,40 @@ function angleDiff(target: number, current: number): number {
 
 /** Avoid flower beds, stone wall, bench, and cottage bounds cleanly */
 function clampCatGardenPos(pos: THREE.Vector3): void {
-  pos.x = clamp(pos.x, -1.65, 2.55);
-  pos.z = clamp(pos.z, -2.75, 1.85);
+  pos.x = clamp(pos.x, -1.15, 2.95);
+  pos.z = clamp(pos.z, -2.95, 1.8);
 
   // Stay outside garden bench footprint around (-1.65, -0.45)
-  if (pos.x < -0.95 && pos.z > -1.35 && pos.z < 0.35) {
-    pos.x = -0.95;
+  const bdx = pos.x + 1.65;
+  const bdz = pos.z + 0.45;
+  const bd = Math.hypot(bdx, bdz);
+  if (bd < 0.85 && bd > 0.001) {
+    pos.x = -1.65 + (bdx / bd) * 0.85;
+    pos.z = -0.45 + (bdz / bd) * 0.85;
   }
 
-  // Keep gently outside main lily root mounds
-  if (getSoilBedWeight(pos.x, pos.z) > 0.25) {
-    const bedCenterX = pos.z < -0.55 ? -0.25 : 0.8;
-    const bedCenterZ = pos.z < -0.55 ? -1.25 : 0.08;
-    const dx = pos.x - bedCenterX;
-    const dz = pos.z - bedCenterZ;
-    const d = Math.hypot(dx, dz) || 0.001;
-    pos.x = bedCenterX + (dx / d) * 0.64;
-    pos.z = bedCenterZ + (dz / d) * 0.64;
+  // Smoothly slide around flower beds so the cat never clips lilies or gets stuck
+  const beds: Array<[number, number, number]> = [
+    [0.8, 0.08, 0.58],
+    [-0.25, -1.25, 0.56],
+    [-1.15, 0.35, 0.48],
+  ];
+  for (let i = 0; i < beds.length; i++) {
+    const [cx, cz, rad] = beds[i];
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const d = Math.hypot(dx, dz);
+    if (d < rad && d > 0.001) {
+      pos.x = cx + (dx / d) * rad;
+      pos.z = cz + (dz / d) * rad;
+    }
   }
 }
 
 export function GardenCat({
   wind,
   pointerRef,
+  inputChannelRef,
   butterflyPosRef,
   beePosRef,
   lightStateRef,
@@ -197,9 +210,12 @@ export function GardenCat({
   // 5-segment articulated tail chain
   const tailSegRefs = useRef<Array<THREE.Group | null>>([null, null, null, null, null]);
 
-  const posRef = useRef(new THREE.Vector3(1.56, getTerrainHeight(1.56, 0.16), 0.16));
-  const yawRef = useRef(-0.88);
-  const targetRef = useRef(new THREE.Vector3(1.56, 0, 0.16));
+  const posRef = useRef(new THREE.Vector3(1.62, getTerrainHeight(1.62, 0.08), 0.08));
+  const prevStepPosRef = useRef(new THREE.Vector3(1.62, 0, 0.08));
+  const stuckTimerRef = useRef(0);
+  const handPetCooldownRef = useRef(0);
+  const yawRef = useRef(-0.74);
+  const targetRef = useRef(new THREE.Vector3(1.62, 0, 0.08));
   const stateRef = useRef<CatState>('sit');
   const timerRef = useRef(4.5);
   const clockRef = useRef(0);
@@ -375,9 +391,16 @@ export function GardenCat({
       stateRef.current = 'walk';
       timerRef.current = 4.5;
     } else if (r < 0.83) {
-      // Sunbeam wander
-      const nx = clamp(0.15 + Math.random() * 2.1, -1.4, 2.45);
-      const nz = clamp(-1.75 + Math.random() * 3.1, -2.5, 1.65);
+      // Roam across the trimmed open sunlit cat clearing & garden front turf
+      const spots: Array<[number, number]> = [
+        [1.78, 0.48],
+        [2.22, -0.25],
+        [1.45, 0.95],
+        [0.45, 1.18],
+        [1.95, 1.05],
+        [1.52, -0.82],
+      ];
+      const [nx, nz] = spots[Math.floor(Math.random() * spots.length)];
       targetRef.current.set(nx, getTerrainHeight(nx, nz), nz);
       clampCatGardenPos(targetRef.current);
       stateRef.current = 'walk';
@@ -404,6 +427,21 @@ export function GardenCat({
     const night = lightStateRef.current.nightFactor;
 
     if (purrTimerRef.current > 0) purrTimerRef.current = Math.max(0, purrTimerRef.current - safeDt);
+    if (handPetCooldownRef.current > 0) handPetCooldownRef.current = Math.max(0, handPetCooldownRef.current - safeDt);
+
+    // Stage 6 hand tracking pet & call interaction
+    const ch = inputChannelRef?.current;
+    if (ch?.handActive) {
+      const hd = Math.hypot(ch.handWorldX - pos.x, ch.handWorldZ - pos.z);
+      if (hd < 0.42 && ch.cursorSpeed < 1.2 && handPetCooldownRef.current <= 0) {
+        purrTimerRef.current = 3.0;
+        handPetCooldownRef.current = 2.6;
+        if (stateRef.current === 'nap') {
+          stateRef.current = 'stretch';
+          timerRef.current = 2.2;
+        }
+      }
+    }
     blinkTimerRef.current -= safeDt;
     if (blinkTimerRef.current < -0.18) {
       blinkTimerRef.current = purrTimerRef.current > 0 ? 1.6 : 2.6 + Math.random() * 3.5;
@@ -482,7 +520,7 @@ export function GardenCat({
     const st = stateRef.current;
 
     if (st === 'walk' || st === 'trot') {
-      const maxSpeed = st === 'trot' ? 1.15 : 0.56;
+      const maxSpeed = st === 'trot' ? 1.15 : 0.62;
       scratchDiff.subVectors(targetRef.current, pos);
       scratchDiff.y = 0;
       const dist = scratchDiff.length();
@@ -490,10 +528,26 @@ export function GardenCat({
         const desiredYaw = Math.atan2(scratchDiff.x, scratchDiff.z);
         yawRef.current += angleDiff(desiredYaw, yawRef.current) * clamp(safeDt * 6.5, 0, 1);
         speed = Math.min(maxSpeed, dist * 2.2);
+        prevStepPosRef.current.copy(pos);
         pos.x += (scratchDiff.x / dist) * speed * safeDt;
         pos.z += (scratchDiff.z / dist) * speed * safeDt;
         clampCatGardenPos(pos);
+
+        // Anti-stuck watchdog: recover smoothly if blocked cleanly
+        const stepDist = Math.hypot(pos.x - prevStepPosRef.current.x, pos.z - prevStepPosRef.current.z);
+        if (stepDist < speed * safeDt * 0.18) {
+          stuckTimerRef.current += safeDt;
+          if (stuckTimerRef.current > 0.75) {
+            stuckTimerRef.current = 0;
+            targetRef.current.set(1.78, getTerrainHeight(1.78, 0.48), 0.48);
+            stateRef.current = 'sit';
+            timerRef.current = 2.5;
+          }
+        } else {
+          stuckTimerRef.current = 0;
+        }
       } else {
+        stuckTimerRef.current = 0;
         stateRef.current = toy.treatActive ? 'sniff' : 'sit';
         timerRef.current = 3.2;
       }
@@ -745,8 +799,8 @@ export function GardenCat({
   return (
     <group
       ref={rootRef}
-      position={[1.56, getTerrainHeight(1.56, 0.16), 0.16]}
-      rotation={[0, -0.88, 0]}
+      position={[1.62, getTerrainHeight(1.62, 0.08), 0.08]}
+      rotation={[0, -0.74, 0]}
       scale={1.16}
       onClick={(e) => {
         e.stopPropagation();

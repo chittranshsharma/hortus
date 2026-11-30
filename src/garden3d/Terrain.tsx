@@ -12,6 +12,7 @@ import type { InterpolatedLightState } from './types';
 interface TerrainProps {
   wetnessRef: React.MutableRefObject<number>;
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
+  plantHighlightRef?: React.MutableRefObject<number>;
 }
 
 function mulberry32(seed: number) {
@@ -24,11 +25,11 @@ function mulberry32(seed: number) {
   };
 }
 
-export function Terrain({ wetnessRef, lightStateRef }: TerrainProps) {
+export function Terrain({ wetnessRef, lightStateRef, plantHighlightRef }: TerrainProps) {
   const { gl } = useThree();
 
   const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(54, 54, 192, 192);
+    const g = new THREE.PlaneGeometry(68, 68, 210, 210);
     g.rotateX(-Math.PI / 2);
     const pos = g.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
@@ -53,6 +54,7 @@ export function Terrain({ wetnessRef, lightStateRef }: TerrainProps) {
   }, []);
 
   const wetnessUniform = useMemo(() => ({ value: 0 }), []);
+  const plantHighlightUniform = useMemo(() => ({ value: 0 }), []);
 
   const textures = useMemo(() => {
     const aniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
@@ -87,13 +89,14 @@ export function Terrain({ wetnessRef, lightStateRef }: TerrainProps) {
       metalness: 0,
       vertexColors: true,
     });
-    m.customProgramCacheKey = () => 'lily-hour-terrain-v2';
+    m.customProgramCacheKey = () => 'hortus-terrain-v3';
 
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uSoilDiff = { value: textures.soilDiff };
       shader.uniforms.uSoilRough = { value: textures.soilRough };
       shader.uniforms.uGravelDiff = { value: textures.gravelDiff };
       shader.uniforms.uWetness = wetnessUniform;
+      shader.uniforms.uPlantHighlight = plantHighlightUniform;
 
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -104,6 +107,7 @@ export function Terrain({ wetnessRef, lightStateRef }: TerrainProps) {
           uniform sampler2D uSoilRough;
           uniform sampler2D uGravelDiff;
           uniform float uWetness;
+          uniform float uPlantHighlight;
           `
         )
         .replace('#include <color_fragment>', '')
@@ -125,6 +129,10 @@ export function Terrain({ wetnessRef, lightStateRef }: TerrainProps) {
           vec3 blended = mix(grassCol.rgb * vec3(0.84, 0.92, 0.72), darkLoam, wSoil);
           blended = mix(blended, gravelCol.rgb * (1.0 - uWetness * 0.2), wPath);
           blended = mix(blended, blended * vec3(0.76, 0.88, 0.62), wMoss * 0.48 * (1.0 - wPath));
+
+          // Soft fertile soil highlight when Plant tool is active
+          float validSoilGlow = smoothstep(0.26, 0.58, wSoil) * (1.0 - smoothstep(0.18, 0.35, wPath));
+          blended += vec3(0.14, 0.24, 0.08) * validSoilGlow * uPlantHighlight;
 
           diffuseColor.rgb *= blended;
           `
@@ -150,6 +158,8 @@ export function Terrain({ wetnessRef, lightStateRef }: TerrainProps) {
       wetnessRef.current,
       lightStateRef.current.morningDew * 0.35
     );
+    const goalHighlight = plantHighlightRef?.current ?? 0;
+    plantHighlightUniform.value += (goalHighlight - plantHighlightUniform.value) * 0.14;
   });
 
   useEffect(() => {

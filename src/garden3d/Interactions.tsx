@@ -5,61 +5,128 @@ import type { WindSystem } from './WindSystem';
 import { getTerrainHeight } from './terrainHeight';
 import type { PointerTelemetry } from './types';
 import { BALL_RADIUS, type ToyState } from './CatToys';
+import {
+  consumeIntentEvents,
+  pushIntentEvent,
+  type SharedInputChannel,
+} from './InputIntents';
 
 interface WindInteractionProps {
   wind: WindSystem;
   paused: boolean;
+  introActiveRef: React.MutableRefObject<boolean>;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
+  inputChannelRef: React.MutableRefObject<SharedInputChannel>;
   toyStateRef: React.MutableRefObject<ToyState>;
   onGust: (normX: number, strength: number) => void;
+  onGroundAction: (x: number, y: number, z: number) => boolean; // true if Plant/Lantern consumed click
   onGroundRipple: (x: number, z: number) => void;
 }
 
 /**
- * Camera controller: gentle cinematic intro (skipped on reduced motion),
- * smooth inertia drag + zoom + WASD/Arrow keys, slow idle drift, and
- * zero-re-render hold-to-admire close focus pull on a lily.
+ * Full 360-degree orbit + free-roam garden exploration camera controller:
+ * - WASD / Arrow keys walk smoothly across the expanded 360° sanctuary
+ * - Q / E trim height, Z / X / Wheel zoom, Right-drag or Shift+Drag pans
+ * - Left-drag orbits full 360°, Double-click glides smoothly toward spot
+ * - R or resetTrigger glides home to the default lily composition
  */
 export function CameraController({
   paused,
   reducedMotion,
   holdTargetRef,
+  introActiveRef,
+  introPoseRef,
   pointerRef,
   toyStateRef,
+  resetSignal,
+  onRoamChange,
 }: {
   paused: boolean;
   reducedMotion: boolean;
   holdTargetRef: React.MutableRefObject<THREE.Vector3 | null>;
+  introActiveRef: React.MutableRefObject<boolean>;
+  introPoseRef: React.MutableRefObject<{
+    pos: THREE.Vector3;
+    target: THREE.Vector3;
+    handOffReady: boolean;
+  }>;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
   toyStateRef: React.MutableRefObject<ToyState>;
+  resetSignal: number;
+  onRoamChange?: (roamed: boolean) => void;
 }) {
   const { camera, gl, size } = useThree();
   const isNarrow = size.width < 700;
   const restRadius = isNarrow ? 3.85 : 3.2;
 
-  const restTarget = useMemo(() => new THREE.Vector3(0.45, 0.86, -0.35), []);
+  const homeTarget = useMemo(() => new THREE.Vector3(0.45, 0.86, -0.35), []);
+  const roamGoal = useRef(new THREE.Vector3(0.45, 0.86, -0.35));
   const currentTarget = useRef(new THREE.Vector3(0.45, 0.86, -0.35));
   const camOffset = useMemo(() => new THREE.Vector3(), []);
   const spherical = useRef(
     new THREE.Spherical(
-      reducedMotion ? restRadius : restRadius + 0.85,
-      reducedMotion ? Math.PI * 0.455 : Math.PI * 0.415,
-      reducedMotion ? -0.22 : -0.44
+      restRadius,
+      Math.PI * 0.452,
+      -0.22
     )
   );
   const velSph = useRef({ theta: 0, phi: 0, r: 0 });
-  const drag = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
-  const introRef = useRef(!reducedMotion);
-  const introTimerRef = useRef(0);
+  const heightOffsetRef = useRef(0.76);
+  const keysHeldRef = useRef<Set<string>>(new Set());
+  const drag = useRef<{ active: boolean; pan: boolean; x: number; y: number }>({
+    active: false,
+    pan: false,
+    x: 0,
+    y: 0,
+  });
   const idleTimerRef = useRef(0);
   const elapsedRef = useRef(0);
+  const isRoamedRef = useRef(false);
+  const lastResetRef = useRef(resetSignal);
+  const scratchDelta = useMemo(() => new THREE.Vector3(), []);
+
+  useEffect(() => {
+    if (resetSignal !== lastResetRef.current) {
+      lastResetRef.current = resetSignal;
+      roamGoal.current.copy(homeTarget);
+      heightOffsetRef.current = 0.76;
+      spherical.current.radius = restRadius;
+      spherical.current.phi = Math.PI * 0.452;
+      spherical.current.theta = -0.22;
+      velSph.current.theta = 0;
+      velSph.current.phi = 0;
+      velSph.current.r = 0;
+    }
+  }, [resetSignal, homeTarget, restRadius]);
 
   useFrame((_, dt) => {
     const safeDt = Math.min(dt, 0.05);
-    introTimerRef.current += safeDt;
     idleTimerRef.current += safeDt;
     pointerRef.current.idleSeconds += safeDt;
     if (!paused) elapsedRef.current += safeDt;
+
+    // During Cinematic Intro, hand exact pose directly without snapping
+    if (introActiveRef.current) {
+      camera.position.copy(introPoseRef.current.pos);
+      camera.lookAt(introPoseRef.current.target);
+      return;
+    }
+
+    if (introPoseRef.current.handOffReady) {
+      introPoseRef.current.handOffReady = false;
+      currentTarget.current.copy(introPoseRef.current.target);
+      roamGoal.current.copy(introPoseRef.current.target);
+      scratchDelta.subVectors(introPoseRef.current.pos, currentTarget.current);
+      spherical.current.setFromVector3(scratchDelta);
+      velSph.current.theta = 0;
+      velSph.current.phi = 0;
+      velSph.current.r = 0;
+      heightOffsetRef.current = THREE.MathUtils.clamp(
+        roamGoal.current.y - getTerrainHeight(roamGoal.current.x, roamGoal.current.z),
+        0.25,
+        2.6
+      );
+    }
 
     const holdTarget = holdTargetRef.current;
 
@@ -68,40 +135,77 @@ export function CameraController({
       spherical.current.radius = THREE.MathUtils.lerp(spherical.current.radius, 1.38, safeDt * 4.2);
       spherical.current.phi = THREE.MathUtils.lerp(spherical.current.phi, Math.PI * 0.46, safeDt * 3.5);
     } else {
-      currentTarget.current.lerp(restTarget, safeDt * 3.2);
+      // Smooth keyboard free-roam walking relative to current camera yaw
+      const keys = keysHeldRef.current;
+      let moveFwd = 0;
+      let moveRight = 0;
+      let moveUp = 0;
+      if (keys.has('w') || keys.has('arrowup')) moveFwd += 1;
+      if (keys.has('s') || keys.has('arrowdown')) moveFwd -= 1;
+      if (keys.has('d') || keys.has('arrowright')) moveRight += 1;
+      if (keys.has('a') || keys.has('arrowleft')) moveRight -= 1;
+      if (keys.has('e')) moveUp += 1;
+      if (keys.has('q')) moveUp -= 1;
 
-      if (introRef.current) {
-        const p = Math.min(1, introTimerRef.current / 2.6);
-        const eased = p * p * (3 - 2 * p);
-        spherical.current.theta = THREE.MathUtils.lerp(-0.44, -0.22, eased);
-        spherical.current.phi = THREE.MathUtils.lerp(Math.PI * 0.415, Math.PI * 0.455, eased);
-        spherical.current.radius = THREE.MathUtils.lerp(restRadius + 0.85, restRadius, eased);
-        if (p >= 1) introRef.current = false;
-      } else {
-        spherical.current.theta += velSph.current.theta * safeDt;
-        spherical.current.phi += velSph.current.phi * safeDt;
-        spherical.current.radius += velSph.current.r * safeDt;
+      if (moveFwd !== 0 || moveRight !== 0 || moveUp !== 0) {
+        idleTimerRef.current = 0;
+        const yaw = spherical.current.theta;
+        const sinY = Math.sin(yaw);
+        const cosY = Math.cos(yaw);
+        const walkSpeed = 3.2 * safeDt;
+        const mag = Math.hypot(moveFwd, moveRight) || 1;
+        const nf = moveFwd / mag;
+        const nr = moveRight / mag;
+        roamGoal.current.x += (-sinY * nf + cosY * nr) * walkSpeed;
+        roamGoal.current.z += (-cosY * nf - sinY * nr) * walkSpeed;
+        heightOffsetRef.current = THREE.MathUtils.clamp(
+          heightOffsetRef.current + moveUp * 1.6 * safeDt,
+          0.25,
+          2.8
+        );
+      }
 
-        spherical.current.theta = THREE.MathUtils.clamp(spherical.current.theta, -0.85, 0.65);
-        spherical.current.phi = THREE.MathUtils.clamp(spherical.current.phi, Math.PI * 0.3, Math.PI * 0.475);
-        spherical.current.radius = THREE.MathUtils.clamp(spherical.current.radius, 1.8, 5.8);
+      // Clamp roaming inside the expanded 360-degree garden grounds
+      roamGoal.current.x = THREE.MathUtils.clamp(roamGoal.current.x, -8.5, 8.5);
+      roamGoal.current.z = THREE.MathUtils.clamp(roamGoal.current.z, -9.5, 7.5);
+      roamGoal.current.y =
+        getTerrainHeight(roamGoal.current.x, roamGoal.current.z) + heightOffsetRef.current;
 
-        const damp = paused ? 0.98 : 0.9;
-        velSph.current.theta *= damp;
-        velSph.current.phi *= damp;
-        velSph.current.r *= damp;
+      currentTarget.current.lerp(roamGoal.current, THREE.MathUtils.clamp(safeDt * 6.5, 0, 1));
 
-        if (!paused && !reducedMotion && !drag.current.active && idleTimerRef.current > 2.8) {
-          const t = elapsedRef.current;
-          spherical.current.theta += Math.sin(t * 0.28) * 0.00035;
-          spherical.current.phi += Math.cos(t * 0.21) * 0.00018;
-        }
+      spherical.current.theta += velSph.current.theta * safeDt;
+      spherical.current.phi += velSph.current.phi * safeDt;
+      spherical.current.radius += velSph.current.r * safeDt;
+
+      // Full 360-degree azimuth unlocked so player can freely inspect every side
+      spherical.current.phi = THREE.MathUtils.clamp(spherical.current.phi, Math.PI * 0.14, Math.PI * 0.482);
+      spherical.current.radius = THREE.MathUtils.clamp(spherical.current.radius, 1.05, 13.5);
+
+      const damp = paused ? 0.96 : 0.88;
+      velSph.current.theta *= damp;
+      velSph.current.phi *= damp;
+      velSph.current.r *= damp;
+
+      if (!paused && !reducedMotion && !drag.current.active && idleTimerRef.current > 3.2) {
+        const t = elapsedRef.current;
+        spherical.current.theta += Math.sin(t * 0.25) * 0.00028;
+      }
+
+      // Emit roam threshold state only on boundary crossing (zero per-frame React updates)
+      const roamed =
+        Math.hypot(roamGoal.current.x - homeTarget.x, roamGoal.current.z - homeTarget.z) > 1.35 ||
+        Math.abs(spherical.current.radius - restRadius) > 2.2;
+      if (roamed !== isRoamedRef.current) {
+        isRoamedRef.current = roamed;
+        onRoamChange?.(roamed);
       }
     }
 
     spherical.current.makeSafe();
     camOffset.setFromSpherical(spherical.current);
     camera.position.copy(currentTarget.current).add(camOffset);
+    const minCamY = getTerrainHeight(camera.position.x, camera.position.z) + 0.18;
+    if (camera.position.y < minCamY) camera.position.y = minCamY;
     camera.lookAt(currentTarget.current);
   });
 
@@ -109,16 +213,17 @@ export function CameraController({
     const canvas = gl.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
+      if (introActiveRef.current) return;
       if ((e.target as HTMLElement).closest('button, input, a')) return;
-      introRef.current = false;
       idleTimerRef.current = 0;
       drag.current.active = true;
+      drag.current.pan = e.button === 2 || e.shiftKey;
       drag.current.x = e.clientX;
       drag.current.y = e.clientY;
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!drag.current.active) return;
+      if (!drag.current.active || introActiveRef.current) return;
       if (toyStateRef.current.ballDragging) {
         drag.current.x = e.clientX;
         drag.current.y = e.clientY;
@@ -129,69 +234,114 @@ export function CameraController({
       const dy = e.clientY - drag.current.y;
       drag.current.x = e.clientX;
       drag.current.y = e.clientY;
-      velSph.current.theta -= dx * 0.0032;
-      velSph.current.phi -= dy * 0.0022;
+
+      if (drag.current.pan) {
+        const yaw = spherical.current.theta;
+        const panScale = spherical.current.radius * 0.0022;
+        roamGoal.current.x += (-Math.cos(yaw) * dx - Math.sin(yaw) * dy) * panScale;
+        roamGoal.current.z += (Math.sin(yaw) * dx - Math.cos(yaw) * dy) * panScale;
+      } else {
+        velSph.current.theta -= dx * 0.0034;
+        velSph.current.phi -= dy * 0.0024;
+      }
     };
 
     const onPointerUp = () => {
       drag.current.active = false;
+      drag.current.pan = false;
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (introActiveRef.current) return;
       e.preventDefault();
-      introRef.current = false;
       idleTimerRef.current = 0;
-      velSph.current.r += e.deltaY * 0.006;
+      velSph.current.r += e.deltaY * 0.0075;
     };
 
-    const onKey = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's', 'z', 'x'].includes(k)) {
-        introRef.current = false;
-        idleTimerRef.current = 0;
+    const onDoubleClick = (e: MouseEvent) => {
+      if (introActiveRef.current) return;
+      if ((e.target as HTMLElement).closest('button, input, a')) return;
+      const ptr = pointerRef.current;
+      if (ptr.inside) {
+        roamGoal.current.x = THREE.MathUtils.clamp(ptr.worldX, -8.0, 8.0);
+        roamGoal.current.z = THREE.MathUtils.clamp(ptr.worldZ, -9.0, 7.0);
+        heightOffsetRef.current = 0.65;
       }
-      if (k === 'arrowleft' || k === 'a') velSph.current.theta -= 0.08;
-      if (k === 'arrowright' || k === 'd') velSph.current.theta += 0.08;
-      if (k === 'arrowup' || k === 'w') velSph.current.phi -= 0.06;
-      if (k === 'arrowdown' || k === 's') velSph.current.phi += 0.06;
-      if (k === 'z' || k === '-') velSph.current.r += 0.35;
-      if (k === 'x' || k === '=') velSph.current.r -= 0.35;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (introActiveRef.current) return;
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      keysHeldRef.current.add(k);
+      if (k === 'z' || k === '-') velSph.current.r += 0.45;
+      if (k === 'x' || k === '=') velSph.current.r -= 0.45;
+      if (k === 'r') {
+        roamGoal.current.copy(homeTarget);
+        heightOffsetRef.current = 0.76;
+        spherical.current.radius = restRadius;
+        spherical.current.phi = Math.PI * 0.452;
+        spherical.current.theta = -0.22;
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysHeldRef.current.delete(e.key.toLowerCase());
+    };
+
+    const onBlur = () => {
+      keysHeldRef.current.clear();
+      drag.current.active = false;
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('contextmenu', onContextMenu);
+    canvas.addEventListener('dblclick', onDoubleClick);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('wheel', onWheel, { passive: false });
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
 
     return () => {
       canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('dblclick', onDoubleClick);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('wheel', onWheel);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
-  }, [gl, toyStateRef]);
+  }, [gl, introActiveRef, pointerRef, toyStateRef, homeTarget, restRadius]);
 
   return null;
 }
 
 /**
- * Throttled single-plane raycaster updating shared pointer world telemetry
- * in-place (zero allocations), dragging/flicking the yarn ball, and sending
- * directional wind gusts + ground ripple / cat call markers.
+ * Throttled single-plane raycaster feeding the unified SharedInputChannel:
+ * drains wind gust / ripple / call_cat intents cleanly inside useFrame without
+ * adding fighting listeners or React state updates.
  */
 export function WindInteraction({
   wind,
   paused,
+  introActiveRef,
   pointerRef,
+  inputChannelRef,
   toyStateRef,
   onGust,
+  onGroundAction,
   onGroundRipple,
 }: WindInteractionProps) {
   const { camera, gl } = useThree();
 
-  // Persistent scratch math objects — zero allocations
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const groundPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.05), []);
   const scratchNdc = useMemo(() => new THREE.Vector2(), []);
@@ -203,6 +353,22 @@ export function WindInteraction({
   const prevTimeRef = useRef(0);
   const lastRaycastTsRef = useRef(0);
   const ballThrowVelRef = useRef({ x: 0, z: 0 });
+
+  useFrame(() => {
+    if (paused) return;
+    consumeIntentEvents(inputChannelRef.current, (ev) => {
+      if (ev.type === 'gust') {
+        onGust(ev.normX, ev.strength);
+      } else if (ev.type === 'ripple') {
+        onGroundRipple(ev.x, ev.z);
+      } else if (ev.type === 'call_cat') {
+        const toy = toyStateRef.current;
+        toy.treatActive = true;
+        toy.treatAge = 0;
+        toy.treatPos.set(ev.x, getTerrainHeight(ev.x, ev.z) + 0.015, ev.z);
+      }
+    });
+  });
 
   useEffect(() => {
     const canvas = gl.domElement;
@@ -220,6 +386,7 @@ export function WindInteraction({
     };
 
     const onDown = (e: PointerEvent) => {
+      if (introActiveRef.current) return;
       if ((e.target as HTMLElement).closest('button, input, a')) return;
       const now = performance.now();
       downScreen.current.active = true;
@@ -279,13 +446,24 @@ export function WindInteraction({
 
       if (!raycastGround(e.clientX, e.clientY)) return;
 
-      ptr.worldX = THREE.MathUtils.clamp(scratchHit.x, -4.5, 4.5);
+      ptr.worldX = THREE.MathUtils.clamp(scratchHit.x, -9.0, 9.0);
       ptr.worldY = scratchHit.y;
-      ptr.worldZ = THREE.MathUtils.clamp(scratchHit.z, -5.0, 3.5);
+      ptr.worldZ = THREE.MathUtils.clamp(scratchHit.z, -10.0, 8.0);
+
+      const ch = inputChannelRef.current;
+      if (!ch.handActive) {
+        ch.cursorWorldX = ptr.worldX;
+        ch.cursorWorldY = ptr.worldY;
+        ch.cursorWorldZ = ptr.worldZ;
+        ch.cursorSpeed = ptr.speed;
+        ch.cursorActive = true;
+      }
+
+      if (introActiveRef.current) return;
 
       if (toy.ballDragging && !paused) {
-        const clampedX = THREE.MathUtils.clamp(scratchHit.x, -2.2, 2.55);
-        const clampedZ = THREE.MathUtils.clamp(scratchHit.z, -2.85, 1.95);
+        const clampedX = THREE.MathUtils.clamp(scratchHit.x, -3.5, 3.8);
+        const clampedZ = THREE.MathUtils.clamp(scratchHit.z, -3.5, 2.8);
         const moveDt = Math.max(0.012, (now - prevTimeRef.current) / 1000);
         const vx = THREE.MathUtils.clamp((clampedX - toy.ballPos.x) / moveDt, -5.5, 5.5);
         const vz = THREE.MathUtils.clamp((clampedZ - toy.ballPos.z) / moveDt, -5.5, 5.5);
@@ -304,7 +482,7 @@ export function WindInteraction({
         if (Math.abs(dx) > 0.03) {
           const strength = THREE.MathUtils.clamp((dx / gustDt) * 0.14, -2.5, 2.5);
           const normX = (scratchHit.x / 40) * 0.5 + 0.5;
-          onGust(normX, strength);
+          pushIntentEvent(ch, 'gust', scratchHit.x, scratchHit.y, scratchHit.z, normX, strength);
         }
       }
       lastWorldPt.copy(scratchHit);
@@ -313,6 +491,10 @@ export function WindInteraction({
     };
 
     const onUp = (e: PointerEvent) => {
+      if (introActiveRef.current) {
+        downScreen.current.active = false;
+        return;
+      }
       const toy = toyStateRef.current;
       if (toy.ballDragging) {
         toy.ballDragging = false;
@@ -324,21 +506,24 @@ export function WindInteraction({
       } else if (downScreen.current.active && !paused) {
         const moved = Math.hypot(e.clientX - downScreen.current.x, e.clientY - downScreen.current.y);
         if (moved < 7 && raycastGround(e.clientX, e.clientY)) {
-          onGroundRipple(scratchHit.x, scratchHit.z);
-          if (
-            toy.toyMode === 'none' &&
-            scratchHit.x > -2.0 &&
-            scratchHit.x < 2.6 &&
-            scratchHit.z > -3.0 &&
-            scratchHit.z < 2.0
-          ) {
-            toy.treatActive = true;
-            toy.treatAge = 0;
-            toy.treatPos.set(
-              scratchHit.x,
-              getTerrainHeight(scratchHit.x, scratchHit.z) + 0.015,
-              scratchHit.z
-            );
+          const consumed = onGroundAction(scratchHit.x, getTerrainHeight(scratchHit.x, scratchHit.z), scratchHit.z);
+          if (!consumed) {
+            onGroundRipple(scratchHit.x, scratchHit.z);
+            if (
+              toy.toyMode === 'none' &&
+              scratchHit.x > -2.5 &&
+              scratchHit.x < 3.5 &&
+              scratchHit.z > -3.5 &&
+              scratchHit.z < 2.6
+            ) {
+              pushIntentEvent(
+                inputChannelRef.current,
+                'call_cat',
+                scratchHit.x,
+                getTerrainHeight(scratchHit.x, scratchHit.z),
+                scratchHit.z
+              );
+            }
           }
         }
       }
@@ -370,10 +555,12 @@ export function WindInteraction({
     gl,
     camera,
     paused,
+    introActiveRef,
     wind,
-    onGust,
+    onGroundAction,
     onGroundRipple,
     pointerRef,
+    inputChannelRef,
     toyStateRef,
     raycaster,
     groundPlane,

@@ -13,7 +13,7 @@ export const FallbackGarden: React.FC<FallbackGardenProps> = ({
     <div className="fallback" role="region" aria-label={`${SITE_NAME} static fallback`}>
       <img
         src="/media/garden.png"
-        alt="AI-generated white lilies in a cottage garden at golden hour"
+        alt="White lilies blooming beside an English cottage garden border"
         className="fallback-img"
       />
       <p className="fallback-msg">{reason}</p>

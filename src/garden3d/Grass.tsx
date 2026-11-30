@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import type { WindSystem } from './WindSystem';
 import {
+  getCatClearingWeight,
   getGravelPathWeight,
   getSoilBedWeight,
   getTerrainHeight,
@@ -14,9 +15,9 @@ interface Props {
   uNightFactor: THREE.IUniform<number>;
 }
 
-const MAX_LAWN = 1520;
-const MAX_MEADOW = 880;
-const MAX_FLOWERS = 260;
+const MAX_LAWN = 1850;
+const MAX_MEADOW = 1040;
+const MAX_FLOWERS = 300;
 
 function mulberry32(seed: number) {
   return function () {
@@ -36,8 +37,8 @@ function buildClumpGeometry(widthScale = 1, heightScale = 1): THREE.BufferGeomet
 
   const SEGS = 3;
   const cards = [
-    { angle: 0, width: 0.56 * widthScale, height: 0.54 * heightScale },
-    { angle: Math.PI * 0.47, width: 0.52 * widthScale, height: 0.5 * heightScale },
+    { angle: 0, width: 0.54 * widthScale, height: 0.48 * heightScale },
+    { angle: Math.PI * 0.47, width: 0.5 * widthScale, height: 0.45 * heightScale },
   ];
 
   let vertOffset = 0;
@@ -48,7 +49,7 @@ function buildClumpGeometry(widthScale = 1, heightScale = 1): THREE.BufferGeomet
     for (let s = 0; s <= SEGS; s++) {
       const v = s / SEGS;
       const y = v * card.height;
-      const curveZ = v * v * 0.055;
+      const curveZ = v * v * 0.05;
       const hw = card.width * 0.5;
 
       positions.push(-hw * ca - curveZ * sa, y, -hw * sa + curveZ * ca);
@@ -122,7 +123,7 @@ function makeGrassMaterial(
         #ifdef USE_INSTANCING
           vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
           float camDist = length(cameraPosition.xz - instPos.xz);
-          vDistFade = 1.0 - smoothstep(10.5, 18.0, camDist);
+          vDistFade = 1.0 - smoothstep(14.5, 24.0, camDist);
           transformed.y *= mix(0.25, 1.0, vDistFade);
 
           float windU = clamp((instPos.x / 40.0) * 0.5 + 0.5, 0.0, 1.0);
@@ -172,7 +173,7 @@ function makeGrassMaterial(
         '#include <color_fragment>',
         /* glsl */ `
         #include <color_fragment>
-        float rootAO = mix(0.45, 1.12, pow(vBladeHeight, 0.8));
+        float rootAO = mix(0.48, 1.1, pow(vBladeHeight, 0.8));
         diffuseColor.rgb *= rootAO;
         `
       )
@@ -191,7 +192,8 @@ function makeGrassMaterial(
 
 /**
  * Pre-allocated GPU-instanced grass & wildflower meadows.
- * Quality changes simply adjust `.count` on existing buffers — zero rebuild glitches.
+ * Trims height smoothly in the foreground cat clearing so the cat moves unobstructed,
+ * while extending across the full 360-degree roamable sanctuary.
  */
 export function Grass({ wind, grassScale, uNightFactor }: Props) {
   const { gl } = useThree();
@@ -200,10 +202,10 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
   const flowerMeshRef = useRef<THREE.InstancedMesh>(null!);
   const actualCountsRef = useRef({ lawn: MAX_LAWN, meadow: MAX_MEADOW, flower: MAX_FLOWERS });
 
-  const lawnGeo = useMemo(() => buildClumpGeometry(1.0, 0.92), []);
-  const meadowGeo = useMemo(() => buildClumpGeometry(1.08, 1.24), []);
+  const lawnGeo = useMemo(() => buildClumpGeometry(1.0, 0.85), []);
+  const meadowGeo = useMemo(() => buildClumpGeometry(1.04, 1.05), []);
   const flowerGeo = useMemo(() => {
-    const g = new THREE.CircleGeometry(0.026, 6);
+    const g = new THREE.CircleGeometry(0.025, 6);
     g.rotateX(-Math.PI / 2);
     return g;
   }, []);
@@ -228,11 +230,11 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
   }, [gl]);
 
   const lawnMat = useMemo(
-    () => makeGrassMaterial(textures.lawn, wind, uNightFactor, 0.2, 'lily-hour-lawn-v2'),
+    () => makeGrassMaterial(textures.lawn, wind, uNightFactor, 0.2, 'hortus-lawn-v3'),
     [textures.lawn, wind, uNightFactor]
   );
   const meadowMat = useMemo(
-    () => makeGrassMaterial(textures.meadow, wind, uNightFactor, 0.3, 'lily-hour-meadow-v2'),
+    () => makeGrassMaterial(textures.meadow, wind, uNightFactor, 0.3, 'hortus-meadow-v3'),
     [textures.meadow, wind, uNightFactor]
   );
   const flowerMat = useMemo(
@@ -245,7 +247,6 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
     []
   );
 
-  // Populate instances ONCE on mount
   useEffect(() => {
     const rng = mulberry32(90210);
     const dummy = new THREE.Object3D();
@@ -275,19 +276,26 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
       let tries = 0;
       while (placed < MAX_LAWN && tries < MAX_LAWN * 6) {
         tries++;
-        const near = rng() < 0.78;
-        const x = near ? (rng() - 0.5) * 12.5 : (rng() - 0.5) * 24;
-        const z = near ? -5.0 + rng() * 9.5 : -9.0 + rng() * 15;
+        const near = rng() < 0.68;
+        const x = near ? (rng() - 0.5) * 14.0 : (rng() - 0.5) * 28.0;
+        const z = near ? -9.5 + rng() * 14.5 : -13.0 + rng() * 22.0;
 
-        if (x > 2.6 && z < -4.4) continue;
-        if (getGravelPathWeight(x, z) > 0.32) continue;
+        // Keep out of cottage interior & stone wall footing
+        if (x > 2.6 && x < 6.4 && z < -4.2 && z > -7.8) continue;
+        if (Math.abs(z + 5.1) < 0.42 && x > -4.5 && x < 3.5 && Math.abs(x + 1.85) > 0.7) continue;
+        if (getGravelPathWeight(x, z) > 0.28) continue;
+
         const soil = getSoilBedWeight(x, z);
-        if (soil > 0.58 && rng() < 0.85) continue;
+        if (soil > 0.54 && rng() < 0.88) continue;
 
-        const isMownPatch = Math.hypot(x + 1.0, z - 1.1) < 1.35;
-        const heightMod = isMownPatch ? 0.52 + rng() * 0.25 : 0.78 + rng() * 0.52;
-        const y = getTerrainHeight(x, z) - 0.03;
+        const clearing = getCatClearingWeight(x, z);
+        // Short velvety mown clover turf inside the cat clearing!
+        const heightMod =
+          clearing > 0.2
+            ? THREE.MathUtils.lerp(0.68, 0.28, clearing) + rng() * 0.1
+            : 0.68 + rng() * 0.46;
 
+        const y = getTerrainHeight(x, z) - 0.025;
         dummy.position.set(x, y, z);
         dummy.rotation.set((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12);
         dummy.scale.set(0.85 + rng() * 0.45, heightMod, 0.85 + rng() * 0.45);
@@ -310,21 +318,22 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
       let tries = 0;
       while (placed < MAX_MEADOW && tries < MAX_MEADOW * 8) {
         tries++;
-        const x = (rng() - 0.45) * 12.0;
-        const z = -5.0 + rng() * 8.5;
-        if (x > 2.6 && z < -4.4) continue;
-        if (getGravelPathWeight(x, z) > 0.28) continue;
+        const x = (rng() - 0.45) * 18.0;
+        const z = -10.5 + rng() * 15.5;
+        if (x > 2.6 && x < 6.4 && z < -4.2 && z > -7.8) continue;
+        if (getGravelPathWeight(x, z) > 0.25) continue;
+        if (getCatClearingWeight(x, z) > 0.18) continue; // Keep cat area clean & open
         const soil = getSoilBedWeight(x, z);
-        if (soil > 0.65 && rng() < 0.8) continue;
+        if (soil > 0.62 && rng() < 0.85) continue;
 
-        const nearBorder = soil > 0.12 || z < -2.6 || x < -0.8;
-        if (!nearBorder && rng() < 0.72) continue;
+        const nearBorder = soil > 0.12 || z < -2.4 || x < -0.9 || Math.abs(x) > 3.2;
+        if (!nearBorder && rng() < 0.78) continue;
 
-        const y = getTerrainHeight(x, z) - 0.035;
-        const s = 0.85 + rng() * 0.65;
+        const y = getTerrainHeight(x, z) - 0.03;
+        const s = 0.75 + rng() * 0.52;
         dummy.position.set(x, y, z);
         dummy.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
-        dummy.scale.set(s * 0.9, s * (0.95 + rng() * 0.35), s * 0.9);
+        dummy.scale.set(s * 0.9, s * (0.85 + rng() * 0.3), s * 0.9);
         dummy.updateMatrix();
         meadowMeshRef.current.setMatrixAt(placed, dummy.matrix);
 
@@ -344,16 +353,17 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
       let tries = 0;
       while (placed < MAX_FLOWERS && tries < MAX_FLOWERS * 8) {
         tries++;
-        const x = (rng() - 0.45) * 7.2;
-        const z = -4.2 + rng() * 6.2;
-        if (getGravelPathWeight(x, z) > 0.3) continue;
-        if (getSoilBedWeight(x, z) > 0.55) continue;
-        if (z > 0.95 && x > -0.6 && x < 1.2) continue;
+        const x = (rng() - 0.45) * 14.0;
+        const z = -9.5 + rng() * 13.0;
+        if (x > 2.6 && x < 6.4 && z < -4.2 && z > -7.8) continue;
+        if (getGravelPathWeight(x, z) > 0.28) continue;
+        if (getSoilBedWeight(x, z) > 0.52) continue;
+        if (getCatClearingWeight(x, z) > 0.35) continue;
 
-        const y = getTerrainHeight(x, z) + 0.1 + rng() * 0.14;
+        const y = getTerrainHeight(x, z) + 0.08 + rng() * 0.12;
         dummy.position.set(x, y, z);
         dummy.rotation.set((rng() - 0.5) * 0.5, rng() * Math.PI * 2, (rng() - 0.5) * 0.5);
-        dummy.scale.setScalar(0.65 + rng() * 0.75);
+        dummy.scale.setScalar(0.65 + rng() * 0.7);
         dummy.updateMatrix();
         flowerMeshRef.current.setMatrixAt(placed, dummy.matrix);
 
@@ -368,7 +378,6 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
     }
   }, []);
 
-  // Dynamically update instance count on tier changes without rebuilding buffers
   useEffect(() => {
     if (lawnMeshRef.current) {
       lawnMeshRef.current.count = Math.round(actualCountsRef.current.lawn * grassScale);
