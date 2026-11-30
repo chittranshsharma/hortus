@@ -1,0 +1,290 @@
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MESSAGE, SITE_NAME, type TimePresetId } from './config';
+import type { DevStats, ToyMode } from './garden3d/types';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { FallbackGarden } from './components/FallbackGarden';
+import { LoadingScreen } from './components/LoadingScreen';
+import { GardenOverlay } from './components/GardenOverlay';
+import { DevStatsOverlay } from './components/DevStatsOverlay';
+import './style.css';
+
+const LazyGardenScene = React.lazy(() => import('./garden3d/GardenScene'));
+const LazyNoteDialog = React.lazy(() => import('./components/NoteDialog'));
+const LazyCreditsDialog = React.lazy(() => import('./components/CreditsDialog'));
+
+function checkWebGL(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    return !!(
+      canvas.getContext('webgl2') ||
+      canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl')
+    );
+  } catch {
+    return false;
+  }
+}
+
+const App: React.FC = () => {
+  const [webglOk, setWebglOk] = useState<boolean>(checkWebGL);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadProgress, setLoadProgress] = useState<number>(0.08);
+  const [paused, setPaused] = useState<boolean>(false);
+  const [preset, setPreset] = useState<TimePresetId>('afternoon');
+  const [toyMode, setToyMode] = useState<ToyMode>('none');
+  const [wateringPulse, setWateringPulse] = useState<number>(0);
+  const [rainEnabled, setRainEnabled] = useState<boolean>(false);
+  const [photoMode, setPhotoMode] = useState<boolean>(false);
+  const [devStatsOpen, setDevStatsOpen] = useState<boolean>(false);
+  const [bloomedLilies, setBloomedLilies] = useState<Set<number>>(() => new Set());
+  const [discoveries, setDiscoveries] = useState<number>(0);
+  const [discoveryText, setDiscoveryText] = useState<string | null>(null);
+  const [noteOpen, setNoteOpen] = useState<boolean>(false);
+  const [creditsOpen, setCreditsOpen] = useState<boolean>(false);
+  const [showNote, setShowNote] = useState<boolean>(false);
+  const [hintVisible, setHintVisible] = useState<boolean>(true);
+  const [reduced, setReduced] = useState<boolean>(() =>
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+  const discoveryTimerRef = useRef<number | null>(null);
+  const statsRef = useRef<DevStats>({
+    fps: 60,
+    frameMs: 16.6,
+    calls: 0,
+    triangles: 0,
+    tier: 'high',
+  });
+
+  useEffect(() => {
+    document.title = SITE_NAME;
+  }, []);
+
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (): void => setReduced(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!webglOk) {
+      setLoading(false);
+      return;
+    }
+    const start = performance.now();
+    let raf = 0;
+    const tick = (): void => {
+      const elapsed = performance.now() - start;
+      setLoadProgress((prev) => Math.max(prev, Math.min(0.95, elapsed / 1800)));
+      if (elapsed >= 3200) {
+        setLoadProgress(1);
+        setLoading(false);
+      } else {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [webglOk]);
+
+  useEffect(() => {
+    const handler = (): void => setPaused(document.hidden);
+    document.addEventListener('visibilitychange', handler);
+    return () => document.removeEventListener('visibilitychange', handler);
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    const id = window.setTimeout(() => setHintVisible(false), 7500);
+    return () => clearTimeout(id);
+  }, [loading]);
+
+  // Global keyboard shortcuts: Escape (exit photo mode), Backtick / F3 (toggle dev stats)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && photoMode) {
+        setPhotoMode(false);
+      } else if (e.key === '`' || e.key === '~' || e.key === 'F3') {
+        e.preventDefault();
+        setDevStatsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [photoMode]);
+
+  useEffect(() => {
+    return () => {
+      if (discoveryTimerRef.current !== null) clearTimeout(discoveryTimerRef.current);
+    };
+  }, []);
+
+  // Unlock hidden folded note once 2+ lilies bloom or after exploring 2+ discoveries + 1 bloom
+  useEffect(() => {
+    if (bloomedLilies.size >= 2 || (bloomedLilies.size >= 1 && discoveries >= 2)) {
+      setShowNote(true);
+    }
+  }, [bloomedLilies, discoveries]);
+
+  const handleProgress = useCallback((progress: number, active: boolean) => {
+    queueMicrotask(() => {
+      setLoadProgress((prev) => Math.max(prev, Math.min(0.98, progress)));
+      if (!active && progress >= 0.99) {
+        setLoadProgress(1);
+        setLoading(false);
+      }
+    });
+  }, []);
+
+  const handleSceneReady = useCallback(() => {
+    setLoadProgress(1);
+    setLoading(false);
+  }, []);
+
+  const handleContextLost = useCallback(() => {
+    setWebglOk(false);
+    setLoading(false);
+  }, []);
+
+  const handleLilyBloom = useCallback((id: number) => {
+    setBloomedLilies((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleDiscover = useCallback((msg: string) => {
+    setDiscoveries((d) => d + 1);
+    setDiscoveryText(msg);
+    if (discoveryTimerRef.current !== null) clearTimeout(discoveryTimerRef.current);
+    discoveryTimerRef.current = window.setTimeout(() => setDiscoveryText(null), 4200);
+  }, []);
+
+  const handleGust = useCallback(() => {}, []);
+
+  const handleSendBreeze = useCallback(() => {
+    (window as unknown as { __gardenGust?: (n: number, s: number) => void }).__gardenGust?.(
+      0.5,
+      1.6
+    );
+  }, []);
+
+  const handleWaterGarden = useCallback(() => {
+    setWateringPulse((p) => p + 1);
+    handleDiscover('Cool water darkens the soil and leaves fresh dew on the lilies.');
+  }, [handleDiscover]);
+
+  const handleToggleRain = useCallback(() => {
+    setRainEnabled((r) => !r);
+  }, []);
+
+  const handleToggleToy = useCallback(
+    (nextToy: ToyMode) => {
+      setToyMode(nextToy);
+      if (nextToy === 'ball') {
+        handleDiscover('Yarn ball tossed into the grass — drag or tap it for the cat.');
+      } else if (nextToy === 'feather') {
+        handleDiscover('Feather wand ready — wave your cursor near the cat.');
+      }
+    },
+    [handleDiscover]
+  );
+
+  const handleTogglePhotoMode = useCallback(() => {
+    setPhotoMode((p) => !p);
+  }, []);
+
+  const handleSavePhoto = useCallback(() => {
+    const dataUrl = (
+      window as unknown as { __gardenSavePhoto?: () => string | null }
+    ).__gardenSavePhoto?.();
+    if (!dataUrl) return;
+    const link = document.createElement('a');
+    link.download = `the-lily-hour-${preset}.png`;
+    link.href = dataUrl;
+    link.click();
+  }, [preset]);
+
+  const handleTogglePause = useCallback(() => setPaused((p) => !p), []);
+  const handleOpenNote = useCallback(() => setNoteOpen(true), []);
+  const handleCloseNote = useCallback(() => setNoteOpen(false), []);
+  const handleOpenCredits = useCallback(() => setCreditsOpen(true), []);
+  const handleCloseCredits = useCallback(() => setCreditsOpen(false), []);
+
+  return (
+    <div
+      className={`garden-root${reduced ? ' reduced-motion' : ''}`}
+      style={{ touchAction: 'none' }}
+    >
+      {webglOk ? (
+        <ErrorBoundary fallback={<FallbackGarden />}>
+          <Suspense fallback={null}>
+            <LazyGardenScene
+              preset={preset}
+              toyMode={toyMode}
+              paused={paused || reduced}
+              reducedMotion={reduced}
+              wateringPulse={wateringPulse}
+              rainEnabled={rainEnabled}
+              photoMode={photoMode}
+              statsRef={statsRef}
+              onGust={handleGust}
+              onLilyBloom={handleLilyBloom}
+              onWaterGarden={handleWaterGarden}
+              onDiscover={handleDiscover}
+              onContextLost={handleContextLost}
+              onProgress={handleProgress}
+              onSceneReady={handleSceneReady}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      ) : (
+        <FallbackGarden />
+      )}
+
+      <LoadingScreen progress={loadProgress} visible={loading} />
+
+      <DevStatsOverlay statsRef={statsRef} visible={devStatsOpen} />
+
+      <GardenOverlay
+        preset={preset}
+        toyMode={toyMode}
+        paused={paused}
+        rainEnabled={rainEnabled}
+        photoMode={photoMode}
+        hintVisible={hintVisible}
+        discoveryText={discoveryText}
+        showNote={showNote}
+        noteOpen={noteOpen}
+        ready={!loading}
+        onPresetChange={setPreset}
+        onToggleToy={handleToggleToy}
+        onTogglePause={handleTogglePause}
+        onSendBreeze={handleSendBreeze}
+        onWaterGarden={handleWaterGarden}
+        onToggleRain={handleToggleRain}
+        onTogglePhotoMode={handleTogglePhotoMode}
+        onSavePhoto={handleSavePhoto}
+        onOpenNote={handleOpenNote}
+        onOpenCredits={handleOpenCredits}
+      />
+
+      {noteOpen && (
+        <Suspense fallback={null}>
+          <LazyNoteDialog message={MESSAGE} onClose={handleCloseNote} />
+        </Suspense>
+      )}
+
+      {creditsOpen && (
+        <Suspense fallback={null}>
+          <LazyCreditsDialog onClose={handleCloseCredits} />
+        </Suspense>
+      )}
+    </div>
+  );
+};
+
+createRoot(document.getElementById('root')!).render(<App />);

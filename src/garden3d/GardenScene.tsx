@@ -1,0 +1,420 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+
+import type { TimePresetId } from '../config';
+import { AdaptiveQualityController, detectQualityTier } from './QualityManager';
+import { WindSystem } from './WindSystem';
+import { SkyAndLighting } from './SkyAndLighting';
+import { Terrain } from './Terrain';
+import { Grass } from './Grass';
+import { LilyGardenBed, LILY_PLACEMENTS } from './Lilies';
+import { GardenEnvironment } from './Environment';
+import { GardenCat } from './GardenCat';
+import { CatToys, createInitialToyState } from './CatToys';
+import {
+  Bee,
+  Butterfly,
+  CanopyDrifters,
+  Dragonfly,
+  Fireflies,
+  Ladybug,
+  PollenMotes,
+  WallBird,
+  WallSnail,
+} from './Creatures';
+import { WeatherAndWater } from './WeatherAndWater';
+import { CameraController, WindInteraction } from './Interactions';
+import { PostProcessing } from './PostProcessing';
+import { getTerrainHeight } from './terrainHeight';
+import type {
+  DevStats,
+  InterpolatedLightState,
+  PointerTelemetry,
+  QualityTier,
+  ToyMode,
+} from './types';
+
+function SceneInner({
+  wind,
+  preset,
+  toyMode,
+  paused,
+  reducedMotion,
+  quality,
+  onQualityChange,
+  wateringPulse,
+  rainEnabled,
+  photoMode,
+  statsRef,
+  onLilyBloom,
+  onWaterGarden,
+  onGust,
+  onDiscover,
+  onReady,
+}: {
+  wind: WindSystem;
+  preset: TimePresetId;
+  toyMode: ToyMode;
+  paused: boolean;
+  reducedMotion: boolean;
+  quality: QualityTier;
+  onQualityChange: (next: QualityTier) => void;
+  wateringPulse: number;
+  rainEnabled: boolean;
+  photoMode: boolean;
+  statsRef: React.MutableRefObject<DevStats>;
+  onLilyBloom: (id: number) => void;
+  onWaterGarden: () => void;
+  onGust: (normX: number, strength: number) => void;
+  onDiscover?: (msg: string) => void;
+  onReady?: () => void;
+}) {
+  const { gl, scene, camera } = useThree();
+
+  const pointerRef = useRef<PointerTelemetry>({
+    x: 0,
+    y: 0,
+    ndcX: 0,
+    ndcY: 0,
+    worldX: 0.45,
+    worldY: 0,
+    worldZ: 0.25,
+    speed: 0,
+    inside: false,
+    idleSeconds: 10,
+    lastMoveTs: 0,
+  });
+
+  const lightStateRef = useRef<InterpolatedLightState>({
+    nightFactor: preset === 'night' ? 1 : preset === 'evening' ? 0.36 : 0,
+    fireflyAlpha: preset === 'night' ? 1 : preset === 'evening' ? 0.65 : 0,
+    morningDew: preset === 'morning' ? 1 : 0,
+    windowGlow: preset === 'night' ? 1 : preset === 'evening' ? 0.45 : 0,
+    targetPreset: preset,
+  });
+
+  const uNightFactor = useMemo(
+    () => ({ value: preset === 'night' ? 1 : preset === 'evening' ? 0.36 : 0 }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const butterflyPosRef = useRef(new THREE.Vector3(0.45, 1.38, 0.35));
+  const beePosRef = useRef(new THREE.Vector3(0.2, 1.05, 0.6));
+  const holdTargetRef = useRef<THREE.Vector3 | null>(null);
+  const wetnessRef = useRef(0);
+  const toyStateRef = useRef(createInitialToyState());
+  const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
+
+  const readyCalledRef = useRef(false);
+  const qualityCtrlRef = useRef<AdaptiveQualityController | null>(null);
+  if (!qualityCtrlRef.current) {
+    qualityCtrlRef.current = new AdaptiveQualityController(quality);
+  }
+  const frameStatsRef = useRef({ samples: 0, totalMs: 0, lastTs: 0 });
+
+  const lilyWorldPositions = useMemo(
+    () =>
+      LILY_PLACEMENTS.map(
+        (l) => new THREE.Vector3(l.x, getTerrainHeight(l.x, l.z) + l.stemHeight, l.z)
+      ),
+    []
+  );
+
+  useEffect(() => {
+    gl.outputColorSpace = THREE.SRGBColorSpace;
+    gl.info.autoReset = false;
+    return () => {
+      gl.info.autoReset = true;
+    };
+  }, [gl]);
+
+  // Synchronous photo capture helper for "Save photo"
+  useEffect(() => {
+    const win = window as unknown as { __gardenSavePhoto?: () => string | null };
+    win.__gardenSavePhoto = () => {
+      gl.render(scene, camera);
+      return gl.domElement.toDataURL('image/png');
+    };
+    return () => {
+      delete win.__gardenSavePhoto;
+    };
+  }, [gl, scene, camera]);
+
+  const handleGroundRipple = useCallback(
+    (x: number, z: number) => {
+      wind.injectRing(x, z, 1.25);
+    },
+    [wind]
+  );
+
+  const handleHoldFocus = useCallback((target: THREE.Vector3 | null) => {
+    holdTargetRef.current = target;
+  }, []);
+
+  // Reset GPU counters once before EffectComposer + shadow passes render
+  useFrame(() => {
+    gl.info.reset();
+  }, -1);
+
+  // Capture complete frame metrics after EffectComposer finishes rendering at priority 1
+  useFrame(() => {
+    statsRef.current.calls = gl.info.render.calls;
+    statsRef.current.triangles = gl.info.render.triangles;
+    statsRef.current.tier = quality.label;
+  }, 2);
+
+  useFrame((_, dt) => {
+    const now = performance.now();
+    if (!paused) {
+      wind.update(Math.min(dt, 0.05), reducedMotion);
+      const st = frameStatsRef.current;
+      if (st.lastTs > 0) {
+        const frameMs = Math.min(500, now - st.lastTs);
+        st.totalMs += frameMs;
+        st.samples += 1;
+        if (st.samples >= 24) {
+          const avg = st.totalMs / st.samples;
+          st.samples = 0;
+          st.totalMs = 0;
+
+          statsRef.current.frameMs = avg;
+          statsRef.current.fps = avg > 0 ? Math.min(240, 1000 / avg) : 0;
+
+          const nextTier = qualityCtrlRef.current?.evaluate(avg, now);
+          if (nextTier) onQualityChange(nextTier);
+        }
+      }
+      st.lastTs = now;
+    } else {
+      frameStatsRef.current.lastTs = 0;
+    }
+
+    if (!readyCalledRef.current) {
+      readyCalledRef.current = true;
+      onReady?.();
+    }
+  });
+
+  return (
+    <>
+      <CameraController
+        paused={paused}
+        reducedMotion={reducedMotion}
+        holdTargetRef={holdTargetRef}
+        pointerRef={pointerRef}
+        toyStateRef={toyStateRef}
+      />
+      <WindInteraction
+        wind={wind}
+        paused={paused}
+        pointerRef={pointerRef}
+        toyStateRef={toyStateRef}
+        onGust={onGust}
+        onGroundRipple={handleGroundRipple}
+      />
+
+      <SkyAndLighting
+        preset={preset}
+        lightStateRef={lightStateRef}
+        uNightFactor={uNightFactor}
+        shadowMapSize={quality.shadowMapSize}
+        cloudDrift={!reducedMotion}
+      />
+
+      <Terrain wetnessRef={wetnessRef} lightStateRef={lightStateRef} />
+      <Grass wind={wind} grassScale={quality.grassScale} uNightFactor={uNightFactor} />
+
+      <LilyGardenBed
+        wind={wind}
+        lightStateRef={lightStateRef}
+        uNightFactor={uNightFactor}
+        wetnessRef={wetnessRef}
+        pointerRef={pointerRef}
+        bloomValuesRef={bloomValuesRef}
+        onAnyBloom={onLilyBloom}
+        onHoldFocus={handleHoldFocus}
+        paused={paused}
+      />
+
+      <GardenEnvironment
+        wind={wind}
+        lightStateRef={lightStateRef}
+        onWaterGarden={onWaterGarden}
+      />
+
+      <CatToys
+        toyMode={toyMode}
+        toyStateRef={toyStateRef}
+        pointerRef={pointerRef}
+        paused={paused}
+        onDiscover={onDiscover}
+      />
+
+      <GardenCat
+        wind={wind}
+        pointerRef={pointerRef}
+        butterflyPosRef={butterflyPosRef}
+        beePosRef={beePosRef}
+        lightStateRef={lightStateRef}
+        toyStateRef={toyStateRef}
+        paused={paused}
+        onDiscover={onDiscover}
+      />
+
+      <Butterfly
+        wind={wind}
+        pointerRef={pointerRef}
+        lilyPositions={lilyWorldPositions}
+        bloomValuesRef={bloomValuesRef}
+        butterflyPosRef={butterflyPosRef}
+        paused={paused}
+      />
+      <Bee
+        lilyPositions={lilyWorldPositions}
+        beePosRef={beePosRef}
+        paused={paused}
+        onDiscover={onDiscover}
+      />
+      <Ladybug paused={paused} onDiscover={onDiscover} />
+      <WallBird paused={paused} onDiscover={onDiscover} />
+      <Dragonfly paused={paused} />
+      <WallSnail paused={paused} onDiscover={onDiscover} />
+
+      <PollenMotes lightStateRef={lightStateRef} paused={paused} />
+      <CanopyDrifters wind={wind} paused={paused} />
+      <Fireflies lightStateRef={lightStateRef} paused={paused} />
+
+      <WeatherAndWater
+        wateringPulse={wateringPulse}
+        rainEnabled={rainEnabled}
+        wetnessRef={wetnessRef}
+        paused={paused}
+      />
+
+      <PostProcessing
+        quality={quality}
+        lightStateRef={lightStateRef}
+        holdTargetRef={holdTargetRef}
+        photoMode={photoMode}
+      />
+    </>
+  );
+}
+
+interface GardenSceneProps {
+  preset: TimePresetId;
+  toyMode: ToyMode;
+  paused: boolean;
+  reducedMotion: boolean;
+  wateringPulse: number;
+  rainEnabled: boolean;
+  photoMode: boolean;
+  statsRef: React.MutableRefObject<DevStats>;
+  onGust: (normX: number, strength: number) => void;
+  onLilyBloom: (id: number) => void;
+  onWaterGarden: () => void;
+  onDiscover?: (msg: string) => void;
+  onContextLost: () => void;
+  onProgress?: (progress: number, active: boolean) => void;
+  onSceneReady?: () => void;
+}
+
+export const GardenScene: React.FC<GardenSceneProps> = ({
+  preset,
+  toyMode,
+  paused,
+  reducedMotion,
+  wateringPulse,
+  rainEnabled,
+  photoMode,
+  statsRef,
+  onGust,
+  onLilyBloom,
+  onWaterGarden,
+  onDiscover,
+  onContextLost,
+  onProgress,
+  onSceneReady,
+}) => {
+  const [quality, setQuality] = useState<QualityTier>(() => detectQualityTier());
+  const wind = useMemo(() => new WindSystem(), []);
+
+  useEffect(() => {
+    if (!onProgress) return;
+    const mgr = THREE.DefaultLoadingManager;
+    const prev = mgr.onProgress;
+    mgr.onProgress = (_url, loaded, total) => {
+      if (total > 0) {
+        queueMicrotask(() => onProgress(loaded / total, loaded < total));
+      }
+    };
+    return () => {
+      mgr.onProgress = prev;
+    };
+  }, [onProgress]);
+
+  useEffect(() => () => wind.dispose(), [wind]);
+
+  const handleGust = useCallback(
+    (normX: number, strength: number) => {
+      wind.injectGust(normX, strength);
+      onGust(normX, strength);
+    },
+    [wind, onGust]
+  );
+
+  useEffect(() => {
+    const win = window as unknown as {
+      __gardenGust?: (n: number, s: number) => void;
+    };
+    win.__gardenGust = handleGust;
+    return () => {
+      delete win.__gardenGust;
+    };
+  }, [handleGust]);
+
+  return (
+    <Canvas
+      shadows={{ type: quality.shadowType }}
+      gl={{
+        antialias: quality.antialias,
+        toneMapping: THREE.AgXToneMapping,
+        toneMappingExposure: 0.88,
+        powerPreference: 'high-performance',
+      }}
+      dpr={[1, quality.dpr]}
+      camera={{ fov: 38, near: 0.1, far: 180 }}
+      style={{ width: '100%', height: '100%' }}
+      frameloop={paused ? 'never' : 'always'}
+      onCreated={({ gl }) => {
+        gl.domElement.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          onContextLost();
+        });
+      }}
+    >
+      <SceneInner
+        wind={wind}
+        preset={preset}
+        toyMode={toyMode}
+        paused={paused}
+        reducedMotion={reducedMotion}
+        quality={quality}
+        onQualityChange={setQuality}
+        wateringPulse={wateringPulse}
+        rainEnabled={rainEnabled}
+        photoMode={photoMode}
+        statsRef={statsRef}
+        onLilyBloom={onLilyBloom}
+        onWaterGarden={onWaterGarden}
+        onGust={handleGust}
+        onDiscover={onDiscover}
+        onReady={onSceneReady}
+      />
+    </Canvas>
+  );
+};
+
+export default GardenScene;

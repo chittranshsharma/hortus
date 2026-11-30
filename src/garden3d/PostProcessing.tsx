@@ -1,0 +1,102 @@
+import React, { useRef } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import {
+  EffectComposer,
+  Bloom,
+  Vignette,
+  Noise,
+  SMAA,
+  DepthOfField,
+  HueSaturation,
+} from '@react-three/postprocessing';
+import { BlendFunction } from 'postprocessing';
+import type { InterpolatedLightState, QualityTier } from './types';
+
+interface Props {
+  quality: QualityTier;
+  lightStateRef: React.MutableRefObject<InterpolatedLightState>;
+  holdTargetRef: React.MutableRefObject<THREE.Vector3 | null>;
+  photoMode: boolean;
+}
+
+export function PostProcessing({
+  quality,
+  lightStateRef,
+  holdTargetRef,
+  photoMode,
+}: Props) {
+  // Refs allow smooth parameter updates inside useFrame without rebuilding EffectComposer passes
+  const bloomRef = useRef<{ intensity: number } | null>(null);
+  const dofRef = useRef<{ bokehScale: number; target?: THREE.Vector3 } | null>(null);
+  const hueRef = useRef<{ hue: number } | null>(null);
+  const vignetteRef = useRef<{ darkness: number } | null>(null);
+
+  useFrame(() => {
+    const night = lightStateRef.current.nightFactor;
+    const holding = holdTargetRef.current !== null;
+
+    if (bloomRef.current) {
+      bloomRef.current.intensity = 0.24 + night * 0.22;
+    }
+    if (hueRef.current) {
+      hueRef.current.hue = night * -0.025;
+    }
+    if (vignetteRef.current) {
+      vignetteRef.current.darkness = 0.3 + night * 0.2;
+    }
+    if (dofRef.current) {
+      const goalBokeh = holding ? 2.9 : photoMode ? 1.5 : 0.4;
+      dofRef.current.bokehScale += (goalBokeh - dofRef.current.bokehScale) * 0.14;
+      if (holdTargetRef.current) {
+        dofRef.current.target = holdTargetRef.current;
+      }
+    }
+  });
+
+  if (!quality.postProcessing) return null;
+
+  return (
+    <EffectComposer multisampling={0}>
+      <SMAA />
+
+      {quality.bloom ? (
+        <Bloom
+          ref={bloomRef as never}
+          intensity={0.24}
+          luminanceThreshold={0.9}
+          luminanceSmoothing={0.55}
+          mipmapBlur
+        />
+      ) : (
+        <></>
+      )}
+
+      {quality.dof ? (
+        <DepthOfField
+          ref={dofRef as never}
+          focusDistance={0.04}
+          focalLength={0.032}
+          bokehScale={0.4}
+        />
+      ) : (
+        <></>
+      )}
+
+      <HueSaturation ref={hueRef as never} saturation={0.05} hue={0} />
+
+      <Noise
+        premultiply
+        blendFunction={BlendFunction.SOFT_LIGHT}
+        opacity={0.02}
+      />
+
+      <Vignette
+        ref={vignetteRef as never}
+        offset={0.44}
+        darkness={0.3}
+        blendFunction={BlendFunction.NORMAL}
+      />
+    </EffectComposer>
+  );
+}
