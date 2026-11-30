@@ -12,13 +12,13 @@ export const HAND_ASSETS_READY = true;
 export async function probeFeatureCapabilities(): Promise<FeatureFlagsState> {
   const hasMedia =
     typeof navigator !== 'undefined' &&
-    Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    window.isSecureContext && Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   const hasAudioCtx =
     typeof window !== 'undefined' &&
     Boolean(window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext);
 
   const breathSupported = hasMedia && hasAudioCtx;
-  const handSupported = hasMedia && HAND_ASSETS_READY;
+  const handSupported = hasMedia && HAND_ASSETS_READY && typeof Worker !== 'undefined' && typeof createImageBitmap === 'function';
 
   let arSupported = false;
   try {

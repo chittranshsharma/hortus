@@ -219,7 +219,7 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
   }, []);
 
   const textures = useMemo(() => {
-    const aniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
+    const aniso = Math.min(4, gl.capabilities.getMaxAnisotropy());
     const loader = new THREE.TextureLoader();
 
     const prep = (url: string) => {

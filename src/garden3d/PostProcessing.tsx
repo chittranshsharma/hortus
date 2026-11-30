@@ -1,4 +1,4 @@
-import React, { Suspense, useRef } from 'react';
+import React, { Suspense, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import {
@@ -35,6 +35,7 @@ export function PostProcessing({
   photoMode,
 }: Props) {
   const { gl } = useThree();
+  const [focusActive, setFocusActive] = useState(false);
   const bloomRef = useRef<{ intensity: number } | null>(null);
   const dofRef = useRef<{ bokehScale: number; target?: THREE.Vector3 } | null>(null);
   const hueRef = useRef<{ hue: number } | null>(null);
@@ -44,6 +45,8 @@ export function PostProcessing({
     const night = lightStateRef.current.nightFactor;
     const holding = holdTargetRef.current !== null;
     const introActive = Boolean(introActiveRef?.current);
+    const needsFocus = holding || introActive || photoMode;
+    if (needsFocus !== focusActive) setFocusActive(needsFocus);
 
     if (bloomRef.current) {
       bloomRef.current.intensity = 0.24 + night * 0.22;
@@ -98,7 +101,7 @@ export function PostProcessing({
         <></>
       )}
 
-      {quality.dof ? (
+      {quality.dof && focusActive ? (
         <DepthOfField
           ref={dofRef as never}
           focusDistance={0.032}

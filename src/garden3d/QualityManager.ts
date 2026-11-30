@@ -7,7 +7,7 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
       return {
         label: 'low',
         dpr: 1,
-        grassScale: 0.35,
+        grassScale: 0.22,
         shadowMapSize: 512,
         shadowType: THREE.BasicShadowMap,
         postProcessing: false,
@@ -22,10 +22,10 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
       return {
         label: 'medium',
         dpr: Math.min(rawDpr, 1.25),
-        grassScale: 0.6,
+        grassScale: 0.42,
         shadowMapSize: 1024,
         shadowType: THREE.PCFShadowMap,
-        postProcessing: true,
+        postProcessing: false,
         dof: false,
         bloom: true,
         antialias: false,
@@ -36,8 +36,8 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
     case 'high':
       return {
         label: 'high',
-        dpr: Math.min(rawDpr, 1.75),
-        grassScale: 0.82,
+        dpr: Math.min(rawDpr, 1.25),
+        grassScale: 0.65,
         shadowMapSize: 1024,
         shadowType: THREE.PCFShadowMap,
         postProcessing: true,
@@ -51,7 +51,7 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
     case 'ultra':
       return {
         label: 'ultra',
-        dpr: Math.min(rawDpr, 2),
+        dpr: Math.min(rawDpr, 1.5),
         grassScale: 1.0,
         shadowMapSize: 1024,
         shadowType: THREE.PCFShadowMap,
@@ -68,26 +68,22 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
 
 export function detectQualityTier(): QualityTier {
   const dpr = window.devicePixelRatio ?? 1;
-  const cores = navigator.hardwareConcurrency ?? 4;
-  const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const isMobile = matchMedia('(pointer: coarse)').matches || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 
-  if (isMobile && (cores <= 4 || dpr > 2.5)) return buildTier('low', dpr);
-  if (isMobile) return buildTier('medium', dpr);
-  if (cores >= 8) return buildTier('ultra', dpr);
-  return buildTier('high', dpr);
+  return buildTier(isMobile ? 'low' : 'high', dpr);
 }
 
 const TIER_ORDER: QualityTier['label'][] = ['ultra', 'high', 'medium', 'low'];
 
 /**
  * Hysteresis + cooldown quality adaptation:
- * - Downgrades only when rolling frame time > 48ms (<20fps) and cooldown expired.
- * - Upgrades slowly only when rolling frame time < 19ms (>52fps) so it never flip-flops.
+ * - Downgrades only when rolling frame time > 28ms (<36fps) and cooldown expired.
+ * - Upgrades slowly only when rolling frame time < 14ms (>71fps) so it never flip-flops.
  */
 export class AdaptiveQualityController {
   private tier: QualityTier;
   private lastSwitchMs = 0;
-  private readonly cooldownMs = 5000;
+  private readonly cooldownMs = 2500;
 
   constructor(initial: QualityTier) {
     this.tier = initial;
@@ -104,14 +100,14 @@ export class AdaptiveQualityController {
     const idx = TIER_ORDER.indexOf(this.tier.label);
     const rawDpr = window.devicePixelRatio ?? 1;
 
-    if (avgFrameMs > 48 && idx < TIER_ORDER.length - 1) {
+    if (avgFrameMs > 28 && idx < TIER_ORDER.length - 1) {
       this.tier = buildTier(TIER_ORDER[idx + 1], rawDpr);
       this.lastSwitchMs = nowMs;
       return this.tier;
     }
 
-    // Hysteresis gap: require comfortably fast <19ms before stepping up
-    if (avgFrameMs < 19 && idx > 0) {
+    // Hysteresis gap: require comfortably fast <14ms before stepping up
+    if (!matchMedia('(pointer: coarse)').matches && avgFrameMs < 14 && idx > 1) {
       this.tier = buildTier(TIER_ORDER[idx - 1], rawDpr);
       this.lastSwitchMs = nowMs;
       return this.tier;

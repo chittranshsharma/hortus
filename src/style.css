@@ -22,8 +22,8 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 .garden-root {
   position: relative;
   width: 100%;
-  height: 100svh;
-  min-height: 520px;
+  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
   isolation: isolate;
 }
@@ -528,4 +528,44 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   .dev-stats { top: 54px; left: 16px; gap: 8px; font-size: 10.5px; }
   .sensor-pill { top: 52px; right: 14px; min-width: 190px; padding: 8px 11px; }
   .hand-pill { top: auto; bottom: 155px; right: 14px; }
+}
+
+.mobile-dock-tabs { display: none; }
+.ctrl-btn:disabled { opacity: 0.6; cursor: wait; }
+@media (max-width: 1000px), (pointer: coarse) {
+  .ui-header { padding: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left)); }
+  .ui-footer { flex-direction: column; align-items: center; gap: 6px; padding: 6px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .mobile-dock-tabs { display: flex; gap: 8px; pointer-events: auto; order: 2; }
+  .time-segmented { order: 1; }
+  .seg-btn { min-height: 40px; padding: 6px 14px; }
+  .ctrl-btn { min-height: 44px; flex-shrink: 0; padding: 9px 15px; }
+  .mobile-panel { display: none; }
+  .mobile-panel.is-open { display: flex; position: absolute; bottom: calc(100% + 8px); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; padding: 8px; border-radius: 16px; background: #18281b; scrollbar-width: thin; scrollbar-color: #a5b48d #18281b; }
+  .ui-intro { top: 64px; bottom: auto; left: 18px; }
+  .hint { max-width: min(400px, 85vw); border-radius: 12px; }
+  .hint.hint-gone { visibility: hidden; }
+  .mobile-joystick { left: max(16px, env(safe-area-inset-left)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 76px; height: 76px; }
+  .garden-root:has(.mobile-panel.is-open) .mobile-joystick { bottom: calc(190px + env(safe-area-inset-bottom)); }
+  .sensor-pill { top: max(60px, calc(env(safe-area-inset-top) + 44px)); right: max(14px, env(safe-area-inset-right)); bottom: auto; min-width: 0; width: min(230px, 65vw); padding: 8px 11px; backdrop-filter: none; background: #18281b; }
+  .garden-root:has(.breath-pill) .hand-pill { top: 174px; }
+  .hand-preview-video { max-height: 90px; }
+  .discovery-whisper { top: 60px; border-radius: 12px; }
+  .ctrl-btn, .time-segmented, .hint, .mobile-joystick-ring { backdrop-filter: none; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .ui-header { padding-top: max(10px, env(safe-area-inset-top)); }
+  .wordmark { font-size: 24px; }
+  .ui-footer { flex-direction: row; justify-content: center; gap: 10px; }
+  .mobile-dock-tabs { order: 0; }
+  .mobile-joystick { bottom: calc(76px + env(safe-area-inset-bottom)); width: 64px; height: 64px; }
+  .garden-root:has(.mobile-panel.is-open) .mobile-joystick { bottom: calc(140px + env(safe-area-inset-bottom)); }
+  .ui-intro { display: none; }
+  .sensor-pill { top: 48px; width: 220px; }
+  .garden-root:has(.breath-pill) .hand-pill { top: 148px; }
+  .hand-preview-video { max-height: 60px; }
+}
+
+.ar-overlay-root.is-active { pointer-events: auto; touch-action: none; }
+@media (max-width: 360px) {
+  .seg-btn { padding-inline: 10px; }
 }

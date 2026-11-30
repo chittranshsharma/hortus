@@ -105,6 +105,7 @@ function SceneInner({
   arRecenterSignal,
   onArSessionStateChange,
   onArPlacedChange,
+  onArSurfaceChange,
   onExitAr,
 }: {
   wind: WindSystem;
@@ -144,6 +145,7 @@ function SceneInner({
   arRecenterSignal: number;
   onArSessionStateChange: (active: boolean) => void;
   onArPlacedChange: (placed: boolean) => void;
+  onArSurfaceChange: (found: boolean) => void;
   onExitAr: (message?: string) => void;
 }) {
   const { gl, scene, camera } = useThree();
@@ -295,11 +297,11 @@ function SceneInner({
     statsRef.current.triangles = rStats.triangles;
     statsRef.current.tier = quality.label;
     statsRef.current.renderer = getActiveRendererBackend();
-  }, 2);
+  }, -2);
 
   useFrame((_, dt) => {
     const now = performance.now();
-    if (!paused) {
+    if (!paused && !arActive) {
       wind.update(Math.min(dt, 0.05), reducedMotion);
       const st = frameStatsRef.current;
       if (st.lastTs > 0) {
@@ -354,7 +356,7 @@ function SceneInner({
         <CinematicIntro
           wind={wind}
           active={introPlaying}
-          paused={paused}
+          paused={paused || arActive}
           introActiveRef={introActiveRef}
           introPoseRef={introPoseRef}
           onRevealUi={onIntroRevealUi}
@@ -390,6 +392,7 @@ function SceneInner({
           uNightFactor={uNightFactor}
           shadowMapSize={quality.shadowMapSize}
           cloudDrift={!reducedMotion}
+          arActive={arActive}
           onHdriReady={handleHdriReady}
         />
 
@@ -410,7 +413,7 @@ function SceneInner({
         bloomValuesRef={bloomValuesRef}
         onAnyBloom={onLilyBloom}
         onHoldFocus={handleHoldFocus}
-        paused={paused}
+        paused={paused || arActive}
       />
 
       <PlantedLilies
@@ -420,7 +423,7 @@ function SceneInner({
         savedLilies={plantedLilies}
         puffSignalRef={puffSignalRef}
         plantedHeadsRef={plantedHeadsRef}
-        paused={paused}
+        paused={paused || arActive}
         onToggleOpen={onTogglePlantedLily}
         onBloomUnlock={onLilyBloom}
       />
@@ -437,7 +440,7 @@ function SceneInner({
         lanterns={lanterns}
         maxLanternLights={quality.maxLanternLights}
         litLanternsRef={litLanternsRef}
-        paused={paused}
+        paused={paused || arActive}
         onToggleLanternLit={onToggleLanternLit}
       />
 
@@ -446,7 +449,7 @@ function SceneInner({
         toyStateRef={toyStateRef}
         wetnessRef={wetnessRef}
         resetPropsSignal={resetPropsSignal}
-        paused={paused}
+        paused={paused || arActive}
         onWaterGarden={onWaterGarden}
         onPropStateChange={onPropStateChange}
         onDiscover={onDiscover}
@@ -456,7 +459,7 @@ function SceneInner({
         toyMode={toyMode}
         toyStateRef={toyStateRef}
         pointerRef={pointerRef}
-        paused={paused}
+        paused={paused || arActive}
         onDiscover={onDiscover}
       />
 
@@ -470,7 +473,7 @@ function SceneInner({
         beePosRef={beePosRef}
         lightStateRef={lightStateRef}
         toyStateRef={toyStateRef}
-        paused={paused}
+        paused={paused || arActive}
         onDiscover={onDiscover}
       />
 
@@ -482,37 +485,37 @@ function SceneInner({
         bloomValuesRef={bloomValuesRef}
         plantedHeadsRef={plantedHeadsRef}
         butterflyPosRef={butterflyPosRef}
-        paused={paused}
+        paused={paused || arActive}
       />
       <Bee
         lilyPositions={lilyWorldPositions}
         beePosRef={beePosRef}
-        paused={paused}
+        paused={paused || arActive}
         onDiscover={onDiscover}
       />
-      <Ladybug paused={paused} onDiscover={onDiscover} />
-      <WallBird paused={paused} onDiscover={onDiscover} />
-      <Dragonfly paused={paused} />
-      <WallSnail paused={paused} onDiscover={onDiscover} />
+      <Ladybug paused={paused || arActive} onDiscover={onDiscover} />
+      <WallBird paused={paused || arActive} onDiscover={onDiscover} />
+      <Dragonfly paused={paused || arActive} />
+      <WallSnail paused={paused || arActive} onDiscover={onDiscover} />
 
       <PollenMotes
         lightStateRef={lightStateRef}
         inputChannelRef={inputChannelRef}
-        paused={paused}
+        paused={paused || arActive}
       />
-      <CanopyDrifters wind={wind} paused={paused} />
+      <CanopyDrifters wind={wind} paused={paused || arActive} />
       <Fireflies
         lightStateRef={lightStateRef}
         inputChannelRef={inputChannelRef}
         litLanternsRef={litLanternsRef}
-        paused={paused}
+        paused={paused || arActive}
       />
 
       <WeatherAndWater
         wateringPulse={wateringPulse}
         rainEnabled={rainEnabled}
         wetnessRef={wetnessRef}
-        paused={paused}
+        paused={paused || arActive}
       />
 
       <HandRing inputChannelRef={inputChannelRef} />
@@ -537,6 +540,7 @@ function SceneInner({
             overlayRoot={arOverlayRoot}
             onSessionStateChange={onArSessionStateChange}
             onPlacedChange={onArPlacedChange}
+            onSurfaceChange={onArSurfaceChange}
             onExit={onExitAr}
             recenterSignal={arRecenterSignal}
           />
@@ -578,11 +582,13 @@ interface GardenSceneProps {
   onProgress?: (progress: number, active: boolean) => void;
   onSceneReady?: () => void;
   arRequested: boolean;
+  arSupported?: boolean;
   arActive: boolean;
   arOverlayRoot: HTMLElement | null;
   arRecenterSignal: number;
   onArSessionStateChange: (active: boolean) => void;
   onArPlacedChange: (placed: boolean) => void;
+  onArSurfaceChange: (found: boolean) => void;
   onExitAr: (message?: string) => void;
 }
 
@@ -618,14 +624,24 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   onProgress,
   onSceneReady,
   arRequested,
+  arSupported = false,
   arActive,
   arOverlayRoot,
   arRecenterSignal,
   onArSessionStateChange,
   onArPlacedChange,
+  onArSurfaceChange,
   onExitAr,
 }) => {
   const [quality, setQuality] = useState<QualityTier>(() => detectQualityTier());
+  const [viewport, setViewport] = useState(() => ({ width: innerWidth, height: innerHeight }));
+  useEffect(() => {
+    const resize = (): void => setViewport({ width: innerWidth, height: innerHeight });
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  const pixelBudget = quality.label === 'low' ? 900000 : 1800000;
+  const renderDpr = Math.max(0.5, Math.min(quality.dpr, Math.sqrt(pixelBudget / (viewport.width * viewport.height))));
   const [canvasKey, setCanvasKey] = useState<number>(0);
   const [forceWebglFallback, setForceWebglFallback] = useState<boolean>(false);
   const wind = useMemo(() => new WindSystem(), []);
@@ -681,10 +697,11 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   return (
     <Canvas
       key={canvasKey}
-      shadows={{ type: quality.shadowType }}
+      shadows={quality.label === 'low' ? false : { type: quality.shadowType }}
       gl={({ canvas }) =>
         createGardenRenderer({
           canvas: canvas as HTMLCanvasElement,
+          alpha: true,
           antialias: quality.antialias,
           shadowType: quality.shadowType,
           forceWebgl: forceWebglFallback,
@@ -692,10 +709,10 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
           onWebGpuDeviceLost: handleWebGpuDeviceLost,
         })
       }
-      dpr={[1, quality.dpr]}
+      dpr={[0.5, renderDpr]}
       camera={{ fov: 38, near: 0.1, far: 180 }}
       style={{ width: '100%', height: '100%' }}
-      frameloop={paused ? 'never' : 'always'}
+      frameloop={paused && !arActive ? 'never' : 'always'}
       onCreated={({ gl }) => {
         if (!isWebGpuRenderer(gl)) {
           gl.domElement.addEventListener('webglcontextlost', (e) => {
@@ -716,7 +733,7 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
         lanterns={lanterns}
         onPlaceLanternAt={onPlaceLanternAt}
         onToggleLanternLit={onToggleLanternLit}
-        paused={paused}
+        paused={paused || arActive}
         reducedMotion={reducedMotion}
         introPlaying={introPlaying}
         onIntroRevealUi={onIntroRevealUi}
@@ -743,10 +760,11 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
         arRecenterSignal={arRecenterSignal}
         onArSessionStateChange={onArSessionStateChange}
         onArPlacedChange={onArPlacedChange}
+        onArSurfaceChange={onArSurfaceChange}
         onExitAr={onExitAr}
       />
     </Canvas>
   );
 };
 
-export default GardenScene;
+export default React.memo(GardenScene);

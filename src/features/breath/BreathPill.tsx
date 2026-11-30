@@ -18,8 +18,8 @@ export const BreathMeterPill: React.FC<BreathMeterPillProps> = ({
   const [status, setStatus] = useState<BreathStatusSnapshot>({
     phase: 'calibrating',
     breathLevel: 0,
-    humLevel: 0,
     calProgress: 0,
+    activity: 'idle',
   });
 
   useEffect(() => {
@@ -48,7 +48,9 @@ export const BreathMeterPill: React.FC<BreathMeterPillProps> = ({
         <span>
           {status.phase === 'calibrating'
             ? `Calibrating room noise (${Math.round(status.calProgress * 100)}%)`
-            : 'Blow gently for wind · Hum to glow'}
+            : status.activity === 'blowing'
+              ? 'Breeze sweeping through the meadow'
+              : 'Blow gently for wind'}
         </span>
       </div>
       <div className="breath-bars" aria-hidden="true">
@@ -58,15 +60,6 @@ export const BreathMeterPill: React.FC<BreathMeterPillProps> = ({
             <div
               className="breath-bar-fill is-wind"
               style={{ width: `${Math.round(status.breathLevel * 100)}%` }}
-            />
-          </div>
-        </div>
-        <div className="breath-bar-row">
-          <span className="breath-bar-label">Hum</span>
-          <div className="breath-bar-track">
-            <div
-              className="breath-bar-fill is-hum"
-              style={{ width: `${Math.round(status.humLevel * 100)}%` }}
             />
           </div>
         </div>

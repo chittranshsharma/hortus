@@ -15,32 +15,29 @@ interface LandmarkPoint {
   z: number;
 }
 
-interface LandmarkerLike {
-  detectForVideo(
-    video: HTMLVideoElement,
-    timestampMs: number
-  ): { landmarks?: LandmarkPoint[][] };
-  close(): void;
-}
-
 export class HandTrackingController {
   private stream: MediaStream | null = null;
   private video: HTMLVideoElement | null = null;
   private previewVideo: HTMLVideoElement | null = null;
-  private landmarker: LandmarkerLike | null = null;
-  private delegate: 'GPU' | 'CPU' = 'GPU';
+  private worker: Worker | null = null;
+  private captureCanvas: HTMLCanvasElement | null = null;
+  private captureContext: CanvasRenderingContext2D | null = null;
+  private framePending = false;
+  private inferenceInterval = 120;
+  private startupTimer = 0;
+  private frameTimer = 0;
+  private delegate: 'GPU' | 'CPU' = 'CPU';
   private rafId = 0;
   private destroyed = false;
 
   private readonly inputChannel: SharedInputChannel;
   private readonly onStatus: (s: HandStatusSnapshot) => void;
 
-  private readonly filterX = new OneEuroFilter(1.7, 0.11);
-  private readonly filterY = new OneEuroFilter(1.7, 0.11);
+  private readonly filterX = new OneEuroFilter(3.5, 0.35);
+  private readonly filterY = new OneEuroFilter(3.5, 0.35);
 
   private lastInferTs = 0;
   private lastVideoTime = -1;
-  private lastEmitTs = 0;
   private prevNdcX = 0;
   private prevNdcY = 0;
   private prevSampleTs = 0;
@@ -90,7 +87,7 @@ export class HandTrackingController {
 
     this.onStatus({
       phase: 'starting',
-      delegate: 'GPU',
+      delegate: 'CPU',
       handDetected: false,
       gesture: 'none',
     });
@@ -99,9 +96,9 @@ export class HandTrackingController {
       this.stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          frameRate: { ideal: 30, max: 30 },
+          width: { ideal: 320, max: 640 },
+          height: { ideal: 240, max: 480 },
+          frameRate: { ideal: 15, max: 20 },
         },
         audio: false,
       });
@@ -117,55 +114,49 @@ export class HandTrackingController {
       vid.autoplay = true;
       vid.srcObject = this.stream;
       this.video = vid;
+      Object.assign(vid.style, { position: 'fixed', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
+      vid.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(vid);
       await vid.play();
+      if (this.destroyed) { this.stop(); return false; }
 
       if (this.previewVideo) {
         this.previewVideo.srcObject = this.stream;
         void this.previewVideo.play().catch(() => {});
       }
 
-      const mp = await import('@mediapipe/tasks-vision');
-      if (this.destroyed) {
-        this.stop();
-        return false;
-      }
-
-      const vision = await mp.FilesetResolver.forVisionTasks('/mediapipe/wasm');
-      try {
-        this.landmarker = await mp.HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: '/mediapipe/hand_landmarker.task',
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 1,
-        });
-        this.delegate = 'GPU';
-      } catch {
-        this.landmarker = await mp.HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: '/mediapipe/hand_landmarker.task',
-            delegate: 'CPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 1,
-        });
-        this.delegate = 'CPU';
-      }
-
-      if (this.destroyed) {
-        this.stop();
-        return false;
-      }
-
-      this.onStatus({
-        phase: 'tracking',
-        delegate: this.delegate,
-        handDetected: false,
-        gesture: 'none',
-      });
-
-      this.loop();
+      this.captureCanvas = document.createElement('canvas');
+      this.captureContext = this.captureCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
+      if (!this.captureContext) throw new Error('Camera capture is unavailable.');
+      this.worker = new Worker('/mediapipe/hand-worker.js');
+      this.startupTimer = window.setTimeout(() => this.fail('Hand tracking took too long to start. Try Reach in again.'), 30000);
+      this.worker.onerror = () => this.fail('Hand tracking could not load. Try reloading the page.');
+      this.worker.onmessage = ({ data }) => {
+        if (this.destroyed) return;
+        if (data.type === 'error') {
+          this.fail('Hand tracking stopped. Try Reach in again.');
+        } else if (data.type === 'ready') {
+          clearTimeout(this.startupTimer);
+          this.delegate = data.delegate === 'GPU' ? 'GPU' : 'CPU';
+          this.onStatus({ phase: 'tracking', delegate: this.delegate, handDetected: false, gesture: 'none' });
+          this.loop();
+        } else if (data.type === 'result') {
+          clearTimeout(this.frameTimer);
+          this.framePending = false;
+          const landmarks = data.landmarks as LandmarkPoint[];
+          const detected = landmarks.length >= 21;
+          this.inferenceInterval = detected ? Math.max(45, Math.min(140, data.duration * 1.5)) : 180;
+          let gesture: HandStatusSnapshot['gesture'] = 'none';
+          if (detected) {
+            this.handLostFrames = 0;
+            gesture = this.processLandmarks(landmarks, data.timestamp);
+          } else if (++this.handLostFrames > 3) {
+            this.clearHandState();
+          }
+          this.onStatus({ phase: 'tracking', delegate: this.delegate, handDetected: detected, gesture });
+        }
+      };
+      this.worker.postMessage({ type: 'init' });
       return true;
     } catch (err) {
       this.stop();
@@ -189,50 +180,38 @@ export class HandTrackingController {
     }
   }
 
-  private loop = (): void => {
-    if (this.destroyed || !this.video || !this.landmarker) return;
+  private fail(message: string): void {
+    if (this.destroyed) return;
+    this.stop();
+    this.onStatus({ phase: 'error', delegate: 'CPU', handDetected: false, gesture: 'none', errorMessage: message });
+  }
 
+  private loop = (): void => {
+    if (this.destroyed || !this.video || !this.worker) return;
     const now = performance.now();
-    // Cap inference at ~30fps so CPU/GPU thermal load stays gentle
-    if (
-      now - this.lastInferTs >= 33 &&
-      this.video.readyState >= 2 &&
-      this.video.currentTime !== this.lastVideoTime
-    ) {
+    // Transfer one small frame at a time. Inference never blocks garden rendering.
+    if (!this.framePending && now - this.lastInferTs >= this.inferenceInterval && this.video.readyState >= 2 && this.video.currentTime !== this.lastVideoTime) {
       this.lastInferTs = now;
       this.lastVideoTime = this.video.currentTime;
-
-      let detected = false;
-      let gesture: 'open' | 'pinch' | 'point' | 'none' = 'none';
-
-      try {
-        const res = this.landmarker.detectForVideo(this.video, now);
-        const lms = res.landmarks?.[0];
-        if (lms && lms.length >= 21) {
-          detected = true;
-          this.handLostFrames = 0;
-          gesture = this.processLandmarks(lms, now);
-        } else {
-          this.handLostFrames++;
-          if (this.handLostFrames > 8) {
-            this.clearHandState();
-          }
-        }
-      } catch {
-        this.clearHandState();
+      this.framePending = true;
+      const width = 192;
+      const height = Math.max(1, Math.round(width * this.video.videoHeight / this.video.videoWidth));
+      const canvas = this.captureCanvas!;
+      const context = this.captureContext!;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
-
-      if (now - this.lastEmitTs > 110) {
-        this.lastEmitTs = now;
-        this.onStatus({
-          phase: 'tracking',
-          delegate: this.delegate,
-          handDetected: detected,
-          gesture,
-        });
+      try {
+        context.drawImage(this.video, 0, 0, width, height);
+        const pixels = context.getImageData(0, 0, width, height);
+        this.frameTimer = window.setTimeout(() => this.fail('Hand tracking stopped responding. Try Reach in again.'), 8000);
+        this.worker.postMessage({ type: 'frame', pixels: pixels.data.buffer, width, height, timestamp: now }, [pixels.data.buffer]);
+      } catch {
+        this.fail('Camera frames are unavailable. Try Reach in again.');
+        return;
       }
     }
-
     this.rafId = requestAnimationFrame(this.loop);
   };
 
@@ -255,31 +234,43 @@ export class HandTrackingController {
     const ringTip = lms[16];
 
     // Horizontally mirror front-facing camera coordinates -> natural NDC [-1..1]
+    if (!Number.isFinite(indexTip.x) || !Number.isFinite(indexTip.y)) {
+      return 'none';
+    }
     const rawMirrorX = 1 - indexTip.x;
     const rawY = indexTip.y;
     const nowSec = nowMs / 1000;
     const smoothX = this.filterX.filter(rawMirrorX, nowSec);
     const smoothY = this.filterY.filter(rawY, nowSec);
+    if (!Number.isFinite(smoothX) || !Number.isFinite(smoothY)) {
+      this.clearHandState();
+      return 'none';
+    }
 
     const ndcX = Math.max(-0.96, Math.min(0.96, smoothX * 2 - 1));
     const ndcY = Math.max(-0.92, Math.min(0.92, -(smoothY * 2 - 1)));
 
+    const firstSample = this.prevSampleTs === 0;
     const dt = this.prevSampleTs > 0 ? Math.max(0.016, (nowMs - this.prevSampleTs) / 1000) : 0.033;
-    const vx = (ndcX - this.prevNdcX) / dt;
-    const vy = (ndcY - this.prevNdcY) / dt;
+    const vx = firstSample ? 0 : (ndcX - this.prevNdcX) / dt;
+    const vy = firstSample ? 0 : (ndcY - this.prevNdcY) / dt;
     const ndcSpeed = Math.hypot(vx, vy);
     this.prevNdcX = ndcX;
     this.prevNdcY = ndcY;
     this.prevSampleTs = nowMs;
 
     ch.handActive = true;
+    ch.handSampleTs = nowMs;
+    ch.handVelocityX = Math.max(-4, Math.min(4, vx));
+    ch.handVelocityY = Math.max(-4, Math.min(4, vy));
     ch.handNdcX = ndcX;
     ch.handNdcY = ndcY;
     ch.cursorSpeed = ndcSpeed * 120;
 
     // Pinch hysteresis
-    const pinchDist = this.dist2d(thumbTip, indexTip);
-    const pinching = this.wasPinching ? pinchDist < 0.072 : pinchDist < 0.048;
+    const palmSize = Math.max(0.03, this.dist2d(lms[5], lms[17]));
+    const pinchRatio = this.dist2d(thumbTip, indexTip) / palmSize;
+    const pinching = this.wasPinching ? pinchRatio < 0.52 : pinchRatio < 0.34;
 
     const indexExtended = this.dist2d(wrist, indexTip) > this.dist2d(wrist, indexPip) * 1.12;
     const middleCurled = this.dist2d(wrist, middleTip) < this.dist2d(wrist, middlePip) * 1.15;
@@ -296,12 +287,7 @@ export class HandTrackingController {
 
     // Edge-triggered pinch -> toggle nearest lily or nudge yarn ball
     if (pinching && !this.wasPinching) {
-      ch.lilyToggleSeq += 1;
-      ch.lilyToggleX = ch.handWorldX;
-      ch.lilyToggleY = ch.handWorldY;
-      ch.lilyToggleZ = ch.handWorldZ;
-      pushIntentEvent(ch, 'toggle_lily_at', ch.handWorldX, ch.handWorldY, ch.handWorldZ);
-      pushIntentEvent(ch, 'grab_toy', ch.handWorldX, ch.handWorldY, ch.handWorldZ);
+      ch.handPinchPending = true;
     }
     this.wasPinching = pinching;
 
@@ -335,6 +321,11 @@ export class HandTrackingController {
     ch.handPinching = false;
     ch.handIndexSteady = false;
     ch.handGesture = 'none';
+    ch.handPinchPending = false;
+    ch.handVelocityX = 0;
+    ch.handVelocityY = 0;
+    ch.cursorActive = false;
+    this.prevSampleTs = 0;
     this.wasPinching = false;
     this.filterX.reset();
     this.filterY.reset();
@@ -347,17 +338,17 @@ export class HandTrackingController {
       this.rafId = 0;
     }
     this.clearHandState();
-    if (this.landmarker) {
-      try {
-        this.landmarker.close();
-      } catch {
-        // Ignore WASM teardown error
-      }
-      this.landmarker = null;
-    }
+    clearTimeout(this.startupTimer);
+    clearTimeout(this.frameTimer);
+    this.worker?.terminate();
+    this.worker = null;
+    this.captureCanvas = null;
+    this.captureContext = null;
+    this.framePending = false;
     if (this.video) {
       this.video.pause();
       this.video.srcObject = null;
+      this.video.remove();
       this.video = null;
     }
     if (this.previewVideo) {

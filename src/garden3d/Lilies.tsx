@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { WindSystem } from './WindSystem';
 import { getTerrainHeight } from './terrainHeight';
@@ -208,6 +209,40 @@ interface SingleLilyProps {
   onHoldFocus: (target: THREE.Vector3 | null) => void;
 }
 
+/** The stamens move as one flower head, so bake their static transforms once. */
+function LilyStamens({ filamentGeo, parts }: { filamentGeo: THREE.BufferGeometry; parts: SharedLilyParts }) {
+  const geometry = useMemo(() => {
+    const sets: THREE.BufferGeometry[][] = [[], [], []];
+    const parent = new THREE.Object3D();
+    const child = new THREE.Object3D();
+    for (let i = 0; i < 6; i++) {
+      parent.rotation.set(0.14, (i * Math.PI * 2) / 6 + 0.3, 0);
+      parent.updateMatrix();
+      sets[0].push(filamentGeo.clone().applyMatrix4(parent.matrix));
+      child.position.set(0.036, 0.225, 0.025);
+      child.rotation.set(0.45, 0, Math.PI / 2);
+      child.updateMatrix();
+      const antherTransform = new THREE.Matrix4().multiplyMatrices(parent.matrix, child.matrix);
+      sets[1].push(parts.antherGeo.clone().applyMatrix4(antherTransform));
+      child.position.set(0.036, 0.23, 0.027);
+      child.updateMatrix();
+      const pollenTransform = new THREE.Matrix4().multiplyMatrices(parent.matrix, child.matrix);
+      sets[2].push(parts.pollenGeo.clone().applyMatrix4(pollenTransform));
+    }
+    return sets.map((set) => {
+      const merged = mergeGeometries(set)!;
+      set.forEach((item) => item.dispose());
+      return merged;
+    });
+  }, [filamentGeo, parts]);
+  useEffect(() => () => geometry.forEach((item) => item.dispose()), [geometry]);
+  return <>
+    <mesh geometry={geometry[0]} material={parts.filamentMat} />
+    <mesh geometry={geometry[1]} material={parts.antherMat} />
+    <mesh geometry={geometry[2]} material={parts.pollenMat} />
+  </>;
+}
+
 function SingleLily({
   spec,
   wind,
@@ -350,23 +385,6 @@ function SingleLily({
     bloomValuesRef.current[spec.id] = bloomRef.current;
     if (paused) return;
 
-    const ch = inputChannelRef?.current;
-    if (ch && ch.lilyToggleSeq !== lastPinchSeqRef.current) {
-      lastPinchSeqRef.current = ch.lilyToggleSeq;
-      const dist = Math.hypot(ch.lilyToggleX - headWorldVec.x, ch.lilyToggleZ - headWorldVec.z);
-      if (dist < 0.72) {
-        isOpenGoalRef.current = !isOpenGoalRef.current;
-        if (isOpenGoalRef.current) {
-          onBloom(spec.id);
-          onScatterPetals(headWorldVec);
-          nodVelRef.current += 0.9;
-          swayVelRef.current += 0.28;
-        } else {
-          nodVelRef.current -= 0.45;
-          swayVelRef.current -= 0.22;
-        }
-      }
-    }
 
     const safeDt = Math.min(dt, 0.05);
     const windDisp = wind.sample(spec.x);
@@ -514,26 +532,7 @@ function SingleLily({
           ))}
 
           <group ref={stamenGroupRef}>
-            {[0, 1, 2, 3, 4, 5].map((i) => {
-              const a = (i * Math.PI * 2) / 6 + 0.3;
-              return (
-                <group key={i} rotation={[0.14, a, 0]}>
-                  <mesh geometry={filamentGeo} material={parts.filamentMat} />
-                  <mesh
-                    geometry={parts.antherGeo}
-                    material={parts.antherMat}
-                    position={[0.036, 0.225, 0.025]}
-                    rotation={[0.45, 0, Math.PI / 2]}
-                  />
-                  <mesh
-                    geometry={parts.pollenGeo}
-                    material={parts.pollenMat}
-                    position={[0.036, 0.23, 0.027]}
-                    rotation={[0.45, 0, Math.PI / 2]}
-                  />
-                </group>
-              );
-            })}
+            <LilyStamens filamentGeo={filamentGeo} parts={parts} />
             <mesh
               geometry={parts.pistilGeo}
               material={parts.pistilMat}
@@ -789,7 +788,6 @@ export function LilyGardenBed({
   );
 
   useFrame((_, dt) => {
-    uHumGlow.value += (((inputChannelRef?.current?.humLevel ?? 0)) - uHumGlow.value) * 0.18;
     const mesh = scatterMeshRef.current;
     if (!mesh) return;
     const safeDt = Math.min(dt, 0.05);

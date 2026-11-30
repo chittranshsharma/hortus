@@ -10,8 +10,8 @@ interface ArDioramaProps {
   plantedLilies: SavedPlantedLily[];
   placed: boolean;
   anchorMatrix: THREE.Matrix4;
-  scale: number;
-  yaw: number;
+  scaleRef: React.MutableRefObject<number>;
+  yawRef: React.MutableRefObject<number>;
   lightDirRef: React.MutableRefObject<THREE.Vector3>;
   lightIntensityRef: React.MutableRefObject<number>;
 }
@@ -24,8 +24,8 @@ export const ArDiorama: React.FC<ArDioramaProps> = ({
   plantedLilies,
   placed,
   anchorMatrix,
-  scale,
-  yaw,
+  scaleRef,
+  yawRef,
   lightDirRef,
   lightIntensityRef,
 }) => {
@@ -154,11 +154,11 @@ export const ArDiorama: React.FC<ArDioramaProps> = ({
     if (!placed) return;
 
     anchorMatrix.decompose(posScratch, quatScratch, scaleScratch);
-    yawQuatScratch.setFromAxisAngle(upAxis, yaw);
+    yawQuatScratch.setFromAxisAngle(upAxis, yawRef.current);
     quatScratch.multiply(yawQuatScratch);
     rootRef.current.position.copy(posScratch);
     rootRef.current.quaternion.copy(quatScratch);
-    rootRef.current.scale.setScalar(scale);
+    rootRef.current.scale.setScalar(scaleRef.current);
 
     if (dirLightRef.current) {
       dirLightRef.current.position.copy(lightDirRef.current).multiplyScalar(1.4);

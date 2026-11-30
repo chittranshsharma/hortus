@@ -12,6 +12,7 @@ interface Props {
   uNightFactor: THREE.IUniform<number>;
   shadowMapSize: number;
   cloudDrift?: boolean;
+  arActive?: boolean;
   onHdriReady?: () => void;
 }
 
@@ -120,6 +121,7 @@ export function SkyAndLighting({
   uNightFactor,
   shadowMapSize,
   cloudDrift = true,
+  arActive = false,
   onHdriReady,
 }: Props) {
   const { scene, gl } = useThree();
@@ -265,6 +267,7 @@ export function SkyAndLighting({
   }, [starGeo, shaftTex]);
 
   useFrame(({ clock }, dt) => {
+    if (arActive) return;
     const target = PRESET_MAP[preset];
     const c = currRef.current;
     const safeDt = Math.min(dt, 0.05);

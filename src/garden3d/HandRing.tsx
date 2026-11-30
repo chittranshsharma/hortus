@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { getTerrainHeight } from './terrainHeight';
+import { pushIntentEvent } from './InputIntents';
 import type { SharedInputChannel } from './InputIntents';
 
 export function HandRing({
@@ -9,7 +10,7 @@ export function HandRing({
 }: {
   inputChannelRef: React.MutableRefObject<SharedInputChannel>;
 }) {
-  const { camera } = useThree();
+  const { camera, scene, gl } = useThree();
   const groupRef = useRef<THREE.Group>(null!);
   const outerMatRef = useRef<THREE.MeshBasicMaterial>(null!);
   const innerMatRef = useRef<THREE.MeshBasicMaterial>(null!);
@@ -19,6 +20,7 @@ export function HandRing({
   const scratchHit = useMemo(() => new THREE.Vector3(), []);
   const smoothPos = useMemo(() => new THREE.Vector3(0.45, 1.0, 0.25), []);
   const initializedRef = useRef(false);
+
 
   const geos = useMemo(
     () => ({
@@ -35,19 +37,23 @@ export function HandRing({
     };
   }, [geos]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, dt) => {
     const ch = inputChannelRef.current;
     const grp = groupRef.current;
     if (!grp) return;
 
-    if (!ch.handActive) {
+    if (!ch.handActive || !Number.isFinite(ch.handNdcX) || !Number.isFinite(ch.handNdcY)) {
       grp.visible = false;
       initializedRef.current = false;
       return;
     }
 
     // Raycast mirrored camera-view NDC onto a hover surface floating above terrain (~0.75m hover)
-    scratchNdc.set(ch.handNdcX, ch.handNdcY);
+    const prediction = Math.min(0.08, Math.max(0, (performance.now() - ch.handSampleTs) / 1000));
+    scratchNdc.set(
+      THREE.MathUtils.clamp(ch.handNdcX + ch.handVelocityX * prediction, -0.97, 0.97),
+      THREE.MathUtils.clamp(ch.handNdcY + ch.handVelocityY * prediction, -0.94, 0.94)
+    );
     raycaster.setFromCamera(scratchNdc, camera);
     const dirY = raycaster.ray.direction.y;
 
@@ -74,6 +80,12 @@ export function HandRing({
       wy = Math.max(getTerrainHeight(wx, wz) + 0.35, scratchHit.y);
     }
 
+    // Pet only when the fingertip ray actually intersects the cat's hit proxy.
+    const cat = scene.getObjectByName('garden-cat');
+    if (cat?.children[0]) {
+      const hit = raycaster.intersectObject(cat.children[0], false)[0];
+      if (hit) { wx = hit.point.x; wy = hit.point.y; wz = hit.point.z; }
+    }
     ch.handWorldX = wx;
     ch.handWorldY = wy;
     ch.handWorldZ = wz;
@@ -81,12 +93,26 @@ export function HandRing({
     ch.cursorWorldY = wy;
     ch.cursorWorldZ = wz;
     ch.cursorActive = true;
+    if (ch.handPinchPending) {
+      ch.handPinchPending = false;
+      const canvas = gl.domElement;
+      const rect = canvas.getBoundingClientRect();
+      const clientX = rect.left + (scratchNdc.x + 1) * rect.width / 2;
+      const clientY = rect.top + (1 - scratchNdc.y) * rect.height / 2;
+      // Use the same pointer route as a normal tap for every garden object.
+      const event = { bubbles: true, clientX, clientY, pointerId: 99001, pointerType: 'pen', isPrimary: true };
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { ...event, buttons: 1 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { ...event, buttons: 0 }));
+      canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX, clientY }));
+      pushIntentEvent(ch, 'grab_toy', wx, wy, wz);
+    }
 
+    raycaster.ray.at(2.4, scratchHit);
     if (!initializedRef.current) {
-      smoothPos.set(wx, wy, wz);
+      smoothPos.copy(scratchHit);
       initializedRef.current = true;
     } else {
-      smoothPos.lerp(scratchHit.set(wx, wy, wz), 0.35);
+      smoothPos.lerp(scratchHit, 1 - Math.exp(-35 * dt));
     }
 
     grp.visible = true;
@@ -109,7 +135,7 @@ export function HandRing({
         innerMatRef.current.color.set('#fffbe8');
       }
     }
-  });
+  }, -0.5);
 
   return (
     <group ref={groupRef} visible={false}>

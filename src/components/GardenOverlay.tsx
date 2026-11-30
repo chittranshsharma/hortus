@@ -9,6 +9,8 @@ interface GardenOverlayProps {
   plantedCount: number;
   lanternCount: number;
   anyPropsTipped: boolean;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
   breathSupported: boolean;
   breathEnabled: boolean;
   handSupported: boolean;
@@ -49,6 +51,8 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     plantedCount,
     lanternCount,
     anyPropsTipped,
+    soundEnabled,
+    onToggleSound,
     breathSupported,
     breathEnabled,
     handSupported,
@@ -80,6 +84,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onSkipIntro,
     onReplayIntro,
   }) {
+    const [mobilePanel, setMobilePanel] = React.useState<'tools' | 'experience' | null>(null);
     const [confirmClearPlanted, setConfirmClearPlanted] = React.useState(false);
     const [confirmClearLanterns, setConfirmClearLanterns] = React.useState(false);
 
@@ -155,7 +160,11 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
           </div>
         ) : showChrome ? (
           <footer className="ui-footer">
-            <div className="dock-group" role="group" aria-label="Garden tools">
+            <div className="mobile-dock-tabs">
+              <button type="button" className={`ctrl-btn${mobilePanel === 'tools' ? ' is-active' : ''}`} aria-expanded={mobilePanel === 'tools'} aria-controls="garden-tools" onClick={() => setMobilePanel(mobilePanel === 'tools' ? null : 'tools')}>Garden tools</button>
+              <button type="button" className={`ctrl-btn${mobilePanel === 'experience' ? ' is-active' : ''}`} aria-expanded={mobilePanel === 'experience'} aria-controls="garden-experience" onClick={() => setMobilePanel(mobilePanel === 'experience' ? null : 'experience')}>Explore</button>
+            </div>
+            <div id="garden-tools" className={`dock-group mobile-panel${mobilePanel === 'tools' ? ' is-open' : ''}`} role="group" aria-label="Garden tools">
               <button
                 type="button"
                 className={`ctrl-btn${toolMode === 'plant' ? ' is-active' : ''}`}
@@ -284,7 +293,10 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               })}
             </div>
 
-            <div className="dock-group" role="group" aria-label="Garden experience">
+            <div id="garden-experience" className={`dock-group mobile-panel${mobilePanel === 'experience' ? ' is-open' : ''}`} role="group" aria-label="Garden experience">
+              <button type="button" className={`ctrl-btn${soundEnabled ? ' is-active' : ''}`} aria-pressed={soundEnabled} onClick={onToggleSound}>
+                {soundEnabled ? 'Sound on' : 'Sound off'}
+              </button>
               {breathSupported && (
                 <button
                   type="button"

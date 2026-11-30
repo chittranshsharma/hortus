@@ -24,6 +24,10 @@ export interface SharedInputChannel {
   cursorSpeed: number;
   cursorActive: boolean;
   handActive: boolean;
+  handSampleTs: number;
+  handVelocityX: number;
+  handVelocityY: number;
+  handPinchPending: boolean;
   handPinching: boolean;
   handIndexSteady: boolean;
   handNdcX: number;
@@ -35,11 +39,10 @@ export interface SharedInputChannel {
   /** Analog mobile joystick vector (-1..+1 horizontal/forward) updated off React state */
   moveX: number;
   moveY: number;
-  /** Audio breath & hum modulators updated off main React state */
+  /** Microphone breath level updated off main React state */
   breathActive: boolean;
   breathCalibrating: boolean;
   breathLevel: number;
-  humLevel: number;
   /** Latest queued pinch toggle / toy target read without extra allocations */
   lilyToggleSeq: number;
   lilyToggleX: number;
@@ -73,6 +76,10 @@ export function createSharedInputChannel(): SharedInputChannel {
     cursorSpeed: 0,
     cursorActive: false,
     handActive: false,
+    handSampleTs: 0,
+    handVelocityX: 0,
+    handVelocityY: 0,
+    handPinchPending: false,
     handPinching: false,
     handIndexSteady: false,
     handNdcX: 0,
@@ -86,7 +93,6 @@ export function createSharedInputChannel(): SharedInputChannel {
     breathActive: false,
     breathCalibrating: false,
     breathLevel: 0,
-    humLevel: 0,
     lilyToggleSeq: 0,
     lilyToggleX: 0,
     lilyToggleY: 0,

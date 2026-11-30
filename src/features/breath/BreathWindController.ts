@@ -3,12 +3,12 @@ import { pushIntentEvent, type SharedInputChannel } from '../../garden3d/InputIn
 export interface BreathStatusSnapshot {
   phase: 'calibrating' | 'listening' | 'stopped' | 'error';
   breathLevel: number; // 0..1 normalized
-  humLevel: number; // 0..1 normalized
-  calProgress: number; // 0..1 during 1.5s room calibration
+  calProgress: number; // 0..1 during 1.4s room calibration
+  activity: 'idle' | 'blowing';
   errorMessage?: string;
 }
 
-const CALIBRATION_MS = 1500;
+const CALIBRATION_MS = 1400;
 
 export class BreathWindController {
   private audioCtx: AudioContext | null = null;
@@ -16,6 +16,7 @@ export class BreathWindController {
   private source: MediaStreamAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private freqData: Uint8Array<ArrayBuffer> | null = null;
+  private timeData: Float32Array<ArrayBuffer> | null = null;
   private rafId = 0;
   private destroyed = false;
 
@@ -23,17 +24,17 @@ export class BreathWindController {
   private readonly onStatus: (status: BreathStatusSnapshot) => void;
 
   private startTs = 0;
+  private lastSampleTs = 0;
   private noiseFloorSum = 0;
   private noiseFloorCount = 0;
-  private noiseFloor = 0.04;
-  private humFloorSum = 0;
-  private humFloor = 0.05;
+  private noiseFloor = 0.035;
 
   private lastGustTs = 0;
   private lastUiEmitTs = 0;
-  private gustSweepX = 0.5;
   private smoothBreath = 0;
-  private smoothHum = 0;
+  private prevRms = 0;
+  private impulseHoldUntil = 0;
+  private driftPhase = 0;
 
   constructor(
     inputChannel: SharedInputChannel,
@@ -49,8 +50,8 @@ export class BreathWindController {
       this.onStatus({
         phase: 'error',
         breathLevel: 0,
-        humLevel: 0,
         calProgress: 0,
+        activity: 'idle',
         errorMessage: 'Microphone wind needs HTTPS or localhost.',
       });
       return false;
@@ -59,8 +60,8 @@ export class BreathWindController {
       this.onStatus({
         phase: 'error',
         breathLevel: 0,
-        humLevel: 0,
         calProgress: 0,
+        activity: 'idle',
         errorMessage: 'Microphone input is unavailable in this browser.',
       });
       return false;
@@ -90,32 +91,34 @@ export class BreathWindController {
       }
 
       // Input-only graph: NEVER connect analyser or source to audioCtx.destination
+      if (this.destroyed) { this.stop(); return false; }
       this.source = this.audioCtx.createMediaStreamSource(this.stream);
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 1024;
-      this.analyser.smoothingTimeConstant = 0.65;
+      this.analyser.smoothingTimeConstant = 0.58;
       this.source.connect(this.analyser);
 
       const bins = this.analyser.frequencyBinCount;
       this.freqData = new Uint8Array(new ArrayBuffer(bins));
+      this.timeData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
 
       this.startTs = performance.now();
       this.noiseFloorSum = 0;
       this.noiseFloorCount = 0;
-      this.humFloorSum = 0;
       this.smoothBreath = 0;
-      this.smoothHum = 0;
+      this.prevRms = 0;
+      this.impulseHoldUntil = 0;
+      this.driftPhase = 0;
 
       this.inputChannel.breathActive = true;
       this.inputChannel.breathCalibrating = true;
       this.inputChannel.breathLevel = 0;
-      this.inputChannel.humLevel = 0;
 
       this.onStatus({
         phase: 'calibrating',
         breathLevel: 0,
-        humLevel: 0,
         calProgress: 0,
+        activity: 'idle',
       });
 
       this.loop();
@@ -134,8 +137,8 @@ export class BreathWindController {
       this.onStatus({
         phase: 'error',
         breathLevel: 0,
-        humLevel: 0,
         calProgress: 0,
+        activity: 'idle',
         errorMessage: msg,
       });
       return false;
@@ -143,107 +146,55 @@ export class BreathWindController {
   }
 
   private loop = (): void => {
-    if (this.destroyed || !this.analyser || !this.freqData || !this.audioCtx) return;
-
-    this.analyser.getByteFrequencyData(this.freqData);
-
-    const sampleRate = this.audioCtx.sampleRate || 48000;
-    const binHz = sampleRate / this.analyser.fftSize;
-    const len = this.freqData.length;
-
-    // 80..400 Hz tonal hum band vs 450..2600 Hz broadband breath band
-    const humStart = Math.max(1, Math.floor(80 / binHz));
-    const humEnd = Math.min(len - 1, Math.ceil(400 / binHz));
-    const breathStart = Math.max(humEnd + 1, Math.floor(450 / binHz));
-    const breathEnd = Math.min(len - 1, Math.ceil(2600 / binHz));
-
-    let humMax = 0;
-    let humSum = 0;
-    const humBins = Math.max(1, humEnd - humStart + 1);
-    for (let i = humStart; i <= humEnd; i++) {
-      const v = this.freqData[i] / 255;
-      humSum += v;
-      if (v > humMax) humMax = v;
-    }
-    const humAvg = humSum / humBins;
-    // Tonal score rewards clear harmonic peak well above band average
-    const humTonality = Math.max(0, humMax - humAvg * 1.15);
-
-    let breathSum = 0;
-    let breathActiveBins = 0;
-    const breathBins = Math.max(1, breathEnd - breathStart + 1);
-    for (let i = breathStart; i <= breathEnd; i++) {
-      const v = this.freqData[i] / 255;
-      breathSum += v;
-      if (v > 0.04) breathActiveBins++;
-    }
-    const breathAvg = breathSum / breathBins;
-    const flatness = breathActiveBins / breathBins;
-    const broadbandBreath = breathAvg * (0.45 + flatness * 0.55);
-
+    if (this.destroyed || !this.analyser || !this.freqData || !this.timeData || !this.audioCtx) return;
     const now = performance.now();
-    const elapsed = now - this.startTs;
-
-    if (elapsed < CALIBRATION_MS) {
-      this.noiseFloorSum += broadbandBreath;
-      this.humFloorSum += humTonality;
-      this.noiseFloorCount += 1;
-
-      if (now - this.lastUiEmitTs > 85) {
-        this.lastUiEmitTs = now;
-        this.onStatus({
-          phase: 'calibrating',
-          breathLevel: 0,
-          humLevel: 0,
-          calProgress: Math.min(1, elapsed / CALIBRATION_MS),
-        });
-      }
+    if (now - this.lastSampleTs < 33) {
       this.rafId = requestAnimationFrame(this.loop);
       return;
     }
-
-    if (this.inputChannel.breathCalibrating) {
+    this.lastSampleTs = now;
+    this.analyser.getByteFrequencyData(this.freqData);
+    this.analyser.getFloatTimeDomainData(this.timeData);
+    let sum = 0;
+    let peak = 0;
+    for (const sample of this.timeData) {
+      sum += sample * sample;
+      peak = Math.max(peak, Math.abs(sample));
+    }
+    const rms = Math.sqrt(sum / this.timeData.length);
+    const binHz = this.audioCtx.sampleRate / this.analyser.fftSize;
+    let air = 0;
+    let bins = 0;
+    for (let i = Math.max(1, Math.floor(500 / binHz)); i < Math.min(this.freqData.length, Math.ceil(6500 / binHz)); i++) {
+      air += this.freqData[i] / 255;
+      bins++;
+    }
+    const energy = rms * 0.8 + air / Math.max(1, bins) * 0.65;
+    const progress = Math.min(1, (now - this.startTs) / CALIBRATION_MS);
+    if (progress < 1) {
+      this.noiseFloorSum += energy;
+      this.noiseFloorCount++;
+      this.noiseFloor = Math.max(0.015, this.noiseFloorSum / this.noiseFloorCount);
+    } else {
       this.inputChannel.breathCalibrating = false;
-      const count = Math.max(1, this.noiseFloorCount);
-      this.noiseFloor = Math.max(0.02, this.noiseFloorSum / count);
-      this.humFloor = Math.max(0.025, this.humFloorSum / count);
+      // Reject brief sharp knocks while keeping sustained close-mic airflow.
+      if (peak / Math.max(0.002, rms) > 6 && rms > this.prevRms * 3 + 0.04) this.impulseHoldUntil = now + 150;
+      const level = now < this.impulseHoldUntil ? 0 : Math.min(1, Math.max(0, (energy - this.noiseFloor * 1.35 - 0.008) / 0.22));
+      this.smoothBreath += (level - this.smoothBreath) * (level > this.smoothBreath ? 0.4 : 0.14);
+      this.inputChannel.breathLevel = this.smoothBreath;
+      if (energy < this.noiseFloor * 1.1) this.noiseFloor += (energy - this.noiseFloor) * 0.005;
+      if (this.smoothBreath > 0.1 && now - this.lastGustTs > 160) {
+        this.lastGustTs = now;
+        this.driftPhase += 0.4;
+        const x = 0.5 + Math.sin(this.driftPhase) * 0.3;
+        pushIntentEvent(this.inputChannel, 'gust', (x - 0.5) * 8, 0.5, 0, x, 0.45 + this.smoothBreath * 2.1);
+      }
     }
-
-    const rawBreath = Math.max(0, (broadbandBreath - this.noiseFloor * 1.35) / 0.24);
-    const rawHum = Math.max(0, (humTonality - this.humFloor * 1.35) / 0.28);
-
-    this.smoothBreath += (Math.min(1, rawBreath) - this.smoothBreath) * 0.28;
-    this.smoothHum += (Math.min(1, rawHum) - this.smoothHum) * 0.22;
-
-    this.inputChannel.breathLevel = this.smoothBreath;
-    this.inputChannel.humLevel = this.smoothHum;
-
-    // Emit gentle gusts synced to audible exhalation without flooding the ring buffer
-    if (this.smoothBreath > 0.14 && now - this.lastGustTs > 135) {
-      this.lastGustTs = now;
-      this.gustSweepX = 0.2 + ((Math.sin(now * 0.0017) * 0.5 + 0.5) * 0.6);
-      const strength = 0.5 + this.smoothBreath * 1.85;
-      pushIntentEvent(
-        this.inputChannel,
-        'gust',
-        (this.gustSweepX - 0.5) * 8,
-        0.5,
-        0,
-        this.gustSweepX,
-        strength
-      );
-    }
-
-    if (now - this.lastUiEmitTs > 90) {
+    this.prevRms = rms;
+    if (now - this.lastUiEmitTs > 150) {
       this.lastUiEmitTs = now;
-      this.onStatus({
-        phase: 'listening',
-        breathLevel: this.smoothBreath,
-        humLevel: this.smoothHum,
-        calProgress: 1,
-      });
+      this.onStatus({ phase: progress < 1 ? 'calibrating' : 'listening', breathLevel: this.smoothBreath, calProgress: progress, activity: this.smoothBreath > 0.1 ? 'blowing' : 'idle' });
     }
-
     this.rafId = requestAnimationFrame(this.loop);
   };
 
@@ -262,6 +213,8 @@ export class BreathWindController {
       this.source = null;
     }
     this.analyser = null;
+    this.freqData = null;
+    this.timeData = null;
     if (this.stream) {
       for (const track of this.stream.getTracks()) {
         try {
@@ -283,6 +236,5 @@ export class BreathWindController {
     this.inputChannel.breathActive = false;
     this.inputChannel.breathCalibrating = false;
     this.inputChannel.breathLevel = 0;
-    this.inputChannel.humLevel = 0;
   }
 }

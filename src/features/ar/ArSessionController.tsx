@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
+import { takeGardenArSession } from './sessionRequest';
 import { ArDiorama } from '../../garden3d/ArDiorama';
 import type { SavedPlantedLily } from '../../utils/storage';
 import type { WindSystem } from '../../garden3d/WindSystem';
@@ -11,6 +12,7 @@ interface ArSessionControllerProps {
   overlayRoot: HTMLElement | null;
   onSessionStateChange: (active: boolean) => void;
   onPlacedChange: (placed: boolean) => void;
+  onSurfaceChange: (found: boolean) => void;
   onExit: (message?: string) => void;
   recenterSignal: number;
 }
@@ -40,6 +42,7 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
   overlayRoot,
   onSessionStateChange,
   onPlacedChange,
+  onSurfaceChange,
   onExit,
   recenterSignal,
 }) => {
@@ -47,6 +50,8 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
 
   const [placed, setPlaced] = useState(false);
   const placedRef = useRef(false);
+  const lastHitRef = useRef(-Infinity);
+  const surfaceFoundRef = useRef(false);
   const anchorMatrixRef = useRef(new THREE.Matrix4());
   const reticleMatrixRef = useRef(new THREE.Matrix4());
   const reticleValidRef = useRef(false);
@@ -84,23 +89,53 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
     };
   }, [reticleGeo, reticleMat]);
 
+  const placeOnSurface = useCallback(() => {
+    if (!reticleValidRef.current) return;
+    anchorMatrixRef.current.copy(reticleMatrixRef.current);
+    placedRef.current = true;
+    setPlaced(true);
+    onPlacedChange(true);
+  }, [onPlacedChange]);
+
   useEffect(() => {
-    if (recenterSignal > 0 && reticleValidRef.current) {
-      anchorMatrixRef.current.copy(reticleMatrixRef.current);
-      setPlaced(true);
-      placedRef.current = true;
-      onPlacedChange(true);
-    }
-  }, [recenterSignal, onPlacedChange]);
+    if (recenterSignal > 0) placeOnSurface();
+  }, [recenterSignal, placeOnSurface]);
+
+  useEffect(() => {
+    if (!overlayRoot) return;
+    let down: { x: number; y: number; time: number } | null = null;
+    const onDown = (event: PointerEvent): void => {
+      if ((event.target as HTMLElement).closest('button') || !event.isPrimary) { down = null; return; }
+      down = { x: event.clientX, y: event.clientY, time: performance.now() };
+    };
+    const onUp = (event: PointerEvent): void => {
+      if (down && performance.now() - down.time < 600 && Math.hypot(event.clientX - down.x, event.clientY - down.y) < 14) placeOnSurface();
+      down = null;
+    };
+    const cancel = (): void => { down = null; };
+    overlayRoot.addEventListener('pointerdown', onDown);
+    overlayRoot.addEventListener('pointerup', onUp);
+    overlayRoot.addEventListener('pointercancel', cancel);
+    return () => {
+      overlayRoot.removeEventListener('pointerdown', onDown);
+      overlayRoot.removeEventListener('pointerup', onUp);
+      overlayRoot.removeEventListener('pointercancel', cancel);
+    };
+  }, [overlayRoot, placeOnSurface]);
 
   // Two-finger pinch scale & twist rotation inside XR DOM overlay
   useEffect(() => {
     if (!overlayRoot) return;
+    const preventHudPlacement = (event: Event): void => {
+      if ((event.target as HTMLElement).closest('button')) event.preventDefault();
+    };
+    overlayRoot.addEventListener('beforexrselect', preventHudPlacement);
     let prevDist = 0;
     let prevAngle = 0;
 
     const onTouchMove = (e: TouchEvent) => {
       if (!placedRef.current || e.touches.length !== 2) return;
+      e.preventDefault();
       const dx = e.touches[1].clientX - e.touches[0].clientX;
       const dy = e.touches[1].clientY - e.touches[0].clientY;
       const dist = Math.hypot(dx, dy);
@@ -116,10 +151,11 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
       prevDist = 0;
     };
 
-    overlayRoot.addEventListener('touchmove', onTouchMove, { passive: true });
+    overlayRoot.addEventListener('touchmove', onTouchMove, { passive: false });
     overlayRoot.addEventListener('touchend', resetPinch);
     overlayRoot.addEventListener('touchcancel', resetPinch);
     return () => {
+      overlayRoot.removeEventListener('beforexrselect', preventHudPlacement);
       overlayRoot.removeEventListener('touchmove', onTouchMove);
       overlayRoot.removeEventListener('touchend', resetPinch);
       overlayRoot.removeEventListener('touchcancel', resetPinch);
@@ -135,7 +171,14 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
     const savedCamQuat = camera.quaternion.clone();
     const savedXrEnabled = gl.xr.enabled;
 
+    const onSelect = placeOnSurface;
+    let activeSelectHandler: (() => void) | null = null;
+    let activeEndHandler: (() => void) | null = null;
+
+    let cleaned = false;
     const cleanupSession = async (msg?: string) => {
+      if (cleaned) return;
+      cleaned = true;
       try {
         hitTestSourceRef.current?.cancel();
       } catch {
@@ -148,6 +191,14 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
       if (sessionRef.current) {
         const s = sessionRef.current;
         sessionRef.current = null;
+        if (activeSelectHandler) {
+          s.removeEventListener('select', activeSelectHandler);
+          activeSelectHandler = null;
+        }
+        if (activeEndHandler) {
+          s.removeEventListener('end', activeEndHandler);
+          activeEndHandler = null;
+        }
         try {
           await gl.xr.setSession(null);
         } catch {
@@ -160,6 +211,8 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
         }
       }
 
+      scaleRef.current = 1.0;
+      yawRef.current = 0;
       gl.xr.enabled = savedXrEnabled;
       scene.background = savedBg;
       scene.fog = savedFog;
@@ -168,30 +221,13 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
       camera.quaternion.copy(savedCamQuat);
       onSessionStateChange(false);
       onPlacedChange(false);
+      onSurfaceChange(false);
       onExit(msg);
     };
 
     const startAr = async () => {
-      const nav = navigator as Navigator & {
-        xr?: {
-          requestSession: (mode: string, init: Record<string, unknown>) => Promise<XrSessionLike>;
-        };
-      };
-      if (!nav.xr) {
-        onExit('WebXR is not available on this device.');
-        return;
-      }
-
       try {
-        const sessionInit: Record<string, unknown> = {
-          requiredFeatures: ['hit-test'],
-          optionalFeatures: ['light-estimation', 'local-floor', ...(overlayRoot ? ['dom-overlay'] : [])],
-        };
-        if (overlayRoot) {
-          sessionInit.domOverlay = { root: overlayRoot };
-        }
-
-        const session = await nav.xr.requestSession('immersive-ar', sessionInit);
+        const session = await takeGardenArSession() as unknown as XrSessionLike;
         if (cancelled) {
           await session.end().catch(() => {});
           return;
@@ -203,13 +239,13 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
         scene.fog = null;
         gl.setClearAlpha(0);
 
+        gl.xr.setReferenceSpaceType('local');
         await gl.xr.setSession(session as unknown as XRSession);
 
         refSpaceRef.current = await session.requestReferenceSpace('local');
         const viewerSpace = await session.requestReferenceSpace('viewer');
-        if (session.requestHitTestSource) {
-          hitTestSourceRef.current = await session.requestHitTestSource({ space: viewerSpace });
-        }
+        if (!session.requestHitTestSource) throw new Error('Surface detection is unavailable.');
+        hitTestSourceRef.current = await session.requestHitTestSource({ space: viewerSpace });
         if (session.requestLightProbe) {
           try {
             lightProbeRef.current = await session.requestLightProbe();
@@ -218,17 +254,12 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
           }
         }
 
-        const onSelect = () => {
-          if (!reticleValidRef.current) return;
-          anchorMatrixRef.current.copy(reticleMatrixRef.current);
-          placedRef.current = true;
-          setPlaced(true);
-          onPlacedChange(true);
-        };
         const onEnd = () => {
           void cleanupSession();
         };
 
+        activeSelectHandler = onSelect;
+        activeEndHandler = onEnd;
         session.addEventListener('select', onSelect);
         session.addEventListener('end', onEnd);
         onSessionStateChange(true);
@@ -245,12 +276,13 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
       cancelled = true;
       void cleanupSession();
     };
-  }, [gl, scene, camera, overlayRoot, onSessionStateChange, onPlacedChange, onExit]);
+  }, [gl, scene, camera, overlayRoot, onSessionStateChange, onPlacedChange, onSurfaceChange, onExit, placeOnSurface]);
 
-  useFrame((state) => {
-    const frame = state.gl.xr.getFrame?.() as unknown as XrFrameLike | undefined;
-    const refSpace = refSpaceRef.current;
+  useFrame((_state, _dt, xrFrame) => {
+    const frame = xrFrame as unknown as XrFrameLike | undefined;
+    const refSpace = gl.xr.getReferenceSpace() ?? refSpaceRef.current;
 
+    reticleValidRef.current = performance.now() - lastHitRef.current < 500;
     if (frame && refSpace && hitTestSourceRef.current && frame.getHitTestResults) {
       const results = frame.getHitTestResults(hitTestSourceRef.current);
       if (results.length > 0) {
@@ -258,6 +290,7 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
         if (pose) {
           reticleMatrixRef.current.fromArray(pose.transform.matrix);
           reticleValidRef.current = true;
+          lastHitRef.current = performance.now();
         }
       }
     }
@@ -278,6 +311,10 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
       }
     }
 
+    if (surfaceFoundRef.current !== reticleValidRef.current) {
+      surfaceFoundRef.current = reticleValidRef.current;
+      onSurfaceChange(reticleValidRef.current);
+    }
     if (reticleRef.current) {
       reticleRef.current.visible = reticleValidRef.current;
       if (reticleValidRef.current) {
@@ -298,8 +335,8 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
         plantedLilies={plantedLilies}
         placed={placed}
         anchorMatrix={anchorMatrixRef.current}
-        scale={scaleRef.current}
-        yaw={yawRef.current}
+        scaleRef={scaleRef}
+        yawRef={yawRef}
         lightDirRef={lightDirRef}
         lightIntensityRef={lightIntensityRef}
       />

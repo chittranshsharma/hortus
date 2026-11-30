@@ -30,6 +30,8 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { GardenOverlay } from './components/GardenOverlay';
 import { DevStatsOverlay } from './components/DevStatsOverlay';
 import { MobileJoystick } from './components/MobileJoystick';
+import { requestGardenAr } from './features/ar/sessionRequest';
+import { gardenAudio } from './features/audio/GardenAudio';
 import './style.css';
 
 const LazyGardenScene = React.lazy(() => import('./garden3d/GardenScene'));
@@ -51,10 +53,12 @@ function checkWebGL(): boolean {
 }
 
 const App: React.FC = () => {
-  const initialSavedRef = useRef(loadHortusState());
+  const [initialSaved] = useState(loadHortusState);
+  const initialSavedRef = useRef(initialSaved);
   const [webglOk, setWebglOk] = useState<boolean>(checkWebGL);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadProgress, setLoadProgress] = useState<number>(0.08);
+  const [soundEnabled, setSoundEnabled] = useState(false);
   const [paused, setPaused] = useState<boolean>(false);
   const [preset, setPreset] = useState<TimePresetId>(initialSavedRef.current.preset);
   const [toolMode, setToolMode] = useState<ToolMode>('none');
@@ -93,6 +97,7 @@ const App: React.FC = () => {
   const [handEnabled, setHandEnabled] = useState<boolean>(false);
   const [arRequested, setArRequested] = useState<boolean>(false);
   const [arActive, setArActive] = useState<boolean>(false);
+  const [arSurfaceFound, setArSurfaceFound] = useState(false);
   const [arPlaced, setArPlaced] = useState<boolean>(false);
   const [arRecenterSignal, setArRecenterSignal] = useState<number>(0);
   const [arOverlayEl, setArOverlayEl] = useState<HTMLDivElement | null>(null);
@@ -144,7 +149,7 @@ const App: React.FC = () => {
   }, [webglOk]);
 
   useEffect(() => {
-    const handler = (): void => setPaused(document.hidden);
+    const handler = (): void => { setPaused(document.hidden); gardenAudio.visibility(document.hidden); };
     document.addEventListener('visibilitychange', handler);
     return () => document.removeEventListener('visibilitychange', handler);
   }, []);
@@ -384,11 +389,15 @@ const App: React.FC = () => {
     setIntroPlaying(true);
   }, [reduced]);
 
+  const handleToggleSound = useCallback(() => {
+    void gardenAudio.toggle().then(setSoundEnabled).catch(() => handleDiscover('Sound could not start. Tap Sound to try again.'));
+  }, [handleDiscover]);
+
   const handleToggleBreath = useCallback(() => {
     setBreathEnabled((prev) => {
       const next = !prev;
       if (next) {
-        handleDiscover('Blow gently into your microphone for wind, or hum softly to warm the glow.');
+        handleDiscover('Blow gently into your microphone to send a breeze through the garden.');
       }
       return next;
     });
@@ -417,9 +426,17 @@ const App: React.FC = () => {
     [handleDiscover]
   );
   const handleStartAr = useCallback(() => {
+    if (arRequested) return;
     setPhotoMode(false);
+    setHandEnabled(false);
+    setBreathEnabled(false);
+    const request = requestGardenAr(arOverlayEl);
     setArRequested(true);
-  }, []);
+    void request.catch((error: unknown) => {
+      setArRequested(false);
+      handleDiscover(error instanceof Error ? error.message : 'AR could not start. Allow camera access and try again.');
+    });
+  }, [arRequested, arOverlayEl, handleDiscover]);
   const handleExitAr = useCallback(
     (errMsg?: string) => {
       setArRequested(false);
@@ -456,7 +473,7 @@ const App: React.FC = () => {
               lanterns={lanterns}
               onPlaceLanternAt={handlePlaceLanternAt}
               onToggleLanternLit={handleToggleLanternLit}
-              paused={paused || reduced}
+              paused={paused}
               reducedMotion={reduced}
               introPlaying={introPlaying}
               onIntroRevealUi={handleIntroRevealUi}
@@ -478,11 +495,13 @@ const App: React.FC = () => {
               onProgress={handleProgress}
               onSceneReady={handleSceneReady}
               arRequested={arRequested}
+              arSupported={featureFlags.arSupported}
               arActive={arActive}
               arOverlayRoot={arOverlayEl}
               arRecenterSignal={arRecenterSignal}
               onArSessionStateChange={setArActive}
               onArPlacedChange={setArPlaced}
+              onArSurfaceChange={setArSurfaceFound}
               onExitAr={handleExitAr}
             />
           </Suspense>
@@ -500,7 +519,7 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <LazyBreathPill
               active={breathEnabled}
-              paused={paused || reduced}
+              paused={paused}
               inputChannelRef={inputChannelRef}
               onDisable={handleDisableBreath}
             />
@@ -513,7 +532,7 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <LazyHandPill
               active={handEnabled}
-              paused={paused || reduced}
+              paused={paused}
               inputChannelRef={inputChannelRef}
               onDisable={handleDisableHand}
             />
@@ -521,12 +540,13 @@ const App: React.FC = () => {
         </FeatureErrorBoundary>
       )}
 
-      <div ref={setArOverlayEl} className="ar-overlay-root">
+      <div ref={setArOverlayEl} className={`ar-overlay-root${arActive ? ' is-active' : ''}`}>
         {arRequested && (
           <FeatureErrorBoundary name="Tabletop AR" onFailure={handleExitAr}>
             <Suspense fallback={null}>
               <LazyArOverlayHud
                 placed={arPlaced}
+                surfaceFound={arSurfaceFound}
                 onRecenter={handleRecenterAr}
                 onExit={() => handleExitAr()}
               />
@@ -550,6 +570,8 @@ const App: React.FC = () => {
         plantedCount={plantedLilies.length}
         lanternCount={lanterns.length}
         anyPropsTipped={anyPropsTipped}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
         breathSupported={featureFlags.breathSupported}
         breathEnabled={breathEnabled}
         handSupported={featureFlags.handSupported}

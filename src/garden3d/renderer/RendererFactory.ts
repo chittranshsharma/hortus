@@ -51,6 +51,7 @@ async function probeWebGpuHardware(): Promise<boolean> {
 
 export interface CreateGardenRendererOptions {
   canvas: HTMLCanvasElement;
+  alpha?: boolean;
   antialias: boolean;
   shadowType: THREE.ShadowMapType;
   forceWebgl?: boolean;
@@ -60,6 +61,7 @@ export interface CreateGardenRendererOptions {
 
 function createWebGlFallback(
   canvas: HTMLCanvasElement,
+  alpha: boolean,
   antialias: boolean,
   shadowType: THREE.ShadowMapType,
   onBackendResolved: (backend: RendererBackend) => void
@@ -68,7 +70,7 @@ function createWebGlFallback(
   onBackendResolved('webgl2');
   const gl = new THREE.WebGLRenderer({
     canvas,
-    alpha: true,
+    alpha,
     antialias,
     powerPreference: 'high-performance',
   });
@@ -88,6 +90,7 @@ function createWebGlFallback(
  */
 export async function createGardenRenderer({
   canvas,
+  alpha = false,
   antialias,
   shadowType,
   forceWebgl = false,
@@ -106,7 +109,7 @@ export async function createGardenRenderer({
         ]);
         const gpuRenderer = new WebGPURenderer({
           canvas,
-          alpha: true,
+          alpha,
           antialias,
         });
         gpuRenderer.toneMapping = THREE.AgXToneMapping;
@@ -141,5 +144,5 @@ export async function createGardenRenderer({
     }
   }
 
-  return createWebGlFallback(canvas, antialias, shadowType, onBackendResolved);
+  return createWebGlFallback(canvas, alpha, antialias, shadowType, onBackendResolved);
 }

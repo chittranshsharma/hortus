@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { gardenAudio } from '../features/audio/GardenAudio';
 import { useFrame, useThree } from '@react-three/fiber';
 import { getTerrainHeight } from './terrainHeight';
 import { getLoadedTslLibrary, isWebGpuRenderer } from './renderer/RendererFactory';
@@ -281,6 +282,8 @@ export function GardenCat({
   const posRef = useRef(new THREE.Vector3(1.62, getTerrainHeight(1.62, 0.08), 0.08));
   const prevStepPosRef = useRef(new THREE.Vector3(1.62, 0, 0.08));
   const stuckTimerRef = useRef(0);
+  const startleCooldownRef = useRef(0);
+  const attentionRef = useRef(0);
   const handPetCooldownRef = useRef(0);
   const lastKnockSeqRef = useRef(0);
   const sniffTargetPropRef = useRef(false);
@@ -538,6 +541,8 @@ export function GardenCat({
     const toy = toyStateRef.current;
     const night = lightStateRef.current.nightFactor;
 
+    startleCooldownRef.current = Math.max(0, startleCooldownRef.current - safeDt);
+    attentionRef.current = Math.max(0, attentionRef.current - safeDt);
     if (purrTimerRef.current > 0) purrTimerRef.current = Math.max(0, purrTimerRef.current - safeDt);
     if (handPetCooldownRef.current > 0) handPetCooldownRef.current = Math.max(0, handPetCooldownRef.current - safeDt);
     if (ballPounceCooldownRef.current > 0) ballPounceCooldownRef.current = Math.max(0, ballPounceCooldownRef.current - safeDt);
@@ -548,6 +553,8 @@ export function GardenCat({
       const hd = Math.hypot(ch.handWorldX - pos.x, ch.handWorldZ - pos.z);
       if (hd < 0.42 && ch.cursorSpeed < 1.2 && handPetCooldownRef.current <= 0) {
         purrTimerRef.current = 3.0;
+        gardenAudio.play('purr');
+        attentionRef.current = 1.5;
         handPetCooldownRef.current = 2.6;
         if (stateRef.current === 'nap') {
           stateRef.current = 'stretch';
@@ -578,16 +585,18 @@ export function GardenCat({
 
     // 1. Reactive triggers (Wind startle, Feather Wand, Yarn Ball, Treat)
     const gustStrength = Math.abs(wind.sample(pos.x));
-    if (gustStrength > 1.85 && stateRef.current !== 'startled' && stateRef.current !== 'pounce') {
+    if (gustStrength > 1.85 && startleCooldownRef.current <= 0 && attentionRef.current <= 0 && stateRef.current !== 'startled' && stateRef.current !== 'pounce') {
       stateRef.current = 'startled';
       timerRef.current = 0.95;
+      startleCooldownRef.current = 4;
     }
 
     // Feather wand interaction
-    if (toy.featherActive && stateRef.current !== 'pounce' && stateRef.current !== 'startled') {
+    if (attentionRef.current <= 0 && !toy.treatActive && toy.featherActive && stateRef.current !== 'pounce' && stateRef.current !== 'startled') {
       const featherDist = Math.hypot(toy.featherPos.x - pos.x, toy.featherPos.z - pos.z);
       const featherSpeed = toy.featherVel.length();
       targetRef.current.copy(toy.featherPos);
+      clampCatGardenPos(targetRef.current, kp?.props);
       if (featherDist < 0.72 && (featherSpeed > 0.65 || stateRef.current === 'stalk')) {
         if (stateRef.current !== 'stalk') {
           stateRef.current = 'stalk';
@@ -597,11 +606,12 @@ export function GardenCat({
         stateRef.current = featherDist > 1.1 ? 'trot' : 'walk';
         timerRef.current = 0.4;
       }
-    } else if (toy.ballActive && stateRef.current !== 'pounce' && stateRef.current !== 'startled') {
+    } else if (attentionRef.current <= 0 && !toy.treatActive && toy.ballActive && stateRef.current !== 'pounce' && stateRef.current !== 'startled') {
       const ballSpeed = toy.ballVel.length();
       const ballDist = Math.hypot(toy.ballPos.x - pos.x, toy.ballPos.z - pos.z);
-      if (ballSpeed > 0.08 || ballDist > 0.42) {
+      if (ballSpeed > 0.08 || ballDist > 0.42 || ballPounceCooldownRef.current <= 0) {
         targetRef.current.copy(toy.ballPos);
+        clampCatGardenPos(targetRef.current, kp?.props);
         if (ballDist < 0.46 && ballSpeed < 0.45 && ballPounceCooldownRef.current <= 0) {
           // Playful bat pounce on settled/slow ball with cooldown so she doesn't loop in place!
           ballPounceCooldownRef.current = 2.4;
@@ -610,26 +620,34 @@ export function GardenCat({
           pounceHitRef.current = false;
           pounceStartRef.current.copy(pos);
           timerRef.current = 0.7;
+        } else if (ballDist > 0.48 && Math.hypot(targetRef.current.x - pos.x, targetRef.current.z - pos.z) < 0.18) {
+          stateRef.current = 'watch';
+          timerRef.current = 1.2;
+          attentionRef.current = 1.2;
         } else if (ballDist > 0.42) {
           stateRef.current = ballSpeed > 0.4 ? 'trot' : 'walk';
           timerRef.current = 0.35;
         }
       }
-    } else if (toy.treatActive && stateRef.current !== 'pounce' && stateRef.current !== 'startled') {
-      const treatDist = Math.hypot(toy.treatPos.x - pos.x, toy.treatPos.z - pos.z);
+    } else if (attentionRef.current <= 0 && toy.treatActive && stateRef.current !== 'pounce' && stateRef.current !== 'startled') {
+      targetRef.current.copy(toy.treatPos);
+      clampCatGardenPos(targetRef.current, kp?.props);
+      const treatDist = Math.hypot(targetRef.current.x - pos.x, targetRef.current.z - pos.z);
       if (treatDist > 0.24) {
         targetRef.current.copy(toy.treatPos);
+        clampCatGardenPos(targetRef.current, kp?.props);
         stateRef.current = 'trot';
         timerRef.current = 0.4;
       } else {
         stateRef.current = 'sniff';
         timerRef.current = 2.0;
         toy.treatActive = false;
+        gardenAudio.play('meow');
       }
     }
 
     timerRef.current -= safeDt;
-    if (timerRef.current <= 0 && !toy.featherActive && !toy.ballActive && !toy.treatActive) {
+    if (timerRef.current <= 0 && stateRef.current !== 'pounce' && stateRef.current !== 'stalk') {
       if (sniffTargetPropRef.current && stateRef.current === 'startled') {
         sniffTargetPropRef.current = false;
         stateRef.current = 'walk';
@@ -715,8 +733,12 @@ export function GardenCat({
             velRef.current.set(0, 0);
             yawRef.current = prevYaw;
             targetRef.current.set(1.78, getTerrainHeight(1.78, 0.48), 0.48);
-            stateRef.current = 'sit';
-            timerRef.current = 2.2;
+            // Give the current obstacle a wide berth before pursuing again.
+            targetRef.current.set(pos.x + Math.cos(yawRef.current) * 0.6, 0, pos.z - Math.sin(yawRef.current) * 0.6);
+            clampCatGardenPos(targetRef.current, kp?.props);
+            stateRef.current = 'walk';
+            attentionRef.current = 1.2;
+            timerRef.current = 1.2;
           }
         } else {
           stuckTimerRef.current = 0;
@@ -835,6 +857,8 @@ export function GardenCat({
 
     pos.y = groundY;
     if (rootRef.current) {
+      rootRef.current.userData.behavior = stateRef.current;
+      rootRef.current.userData.behaviorTime = timerRef.current;
       rootRef.current.position.set(pos.x, groundY + hopY, pos.z);
       rootRef.current.rotation.y = yawRef.current;
     }
@@ -980,16 +1004,18 @@ export function GardenCat({
   return (
     <group
       ref={rootRef}
+      name="garden-cat"
       position={[1.62, getTerrainHeight(1.62, 0.08), 0.08]}
       rotation={[0, -0.74, 0]}
       scale={1.16}
       onClick={(e) => {
         e.stopPropagation();
         purrTimerRef.current = 3.2;
-        if (stateRef.current === 'nap') {
-          stateRef.current = 'stretch';
-          timerRef.current = 2.4;
-        }
+        gardenAudio.play('purr');
+        attentionRef.current = 2.6;
+        velRef.current.set(0, 0);
+        stateRef.current = 'stretch';
+        timerRef.current = 2.6;
         onDiscover?.('You petted the cottage cat — she slow-blinked and curled her tail warmly.');
       }}
       onPointerEnter={() => {

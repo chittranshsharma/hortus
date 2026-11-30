@@ -19,10 +19,11 @@ A real-time, interactive 3D English cottage garden built with **React**, **TypeS
 - **Kinematic Cottage Cat AI** (`GardenCat.tsx`): Sculpted procedural tabby mesh with articulated joints, velvet fresnel fur, continuous velocity integration, tangential obstacle steering around flower beds/bench/walls/props, pitch & roll ground-slope matching, yarn ball pouncing, feather stalking, wind startles, night lantern warmth seeking, and steady-hand purring.
 - **Dynamic Brass Lanterns & Nocturnal Wildlife** (`Lanterns.tsx`, `Creatures.tsx`): Place up to 8 toggleable lanterns + 2 wind-swaying hanging lanterns backed by strictly pooled `PointLight`s (`<=3` active lights), drawing evening/night fireflies into orbital paths alongside a honeybee, ladybug, butterfly, robin, dragonfly, and wall snail.
 
-### On-Device Sensor & XR Modes (Strict Privacy / Zero Audio Output)
+### On-Device Sensor & XR Modes (Local Processing & Optional Sound)
 - **Blow Wind (Mic DSP)**: Input-only Web Audio `AnalyserNode` (`audioCtx.destination` never connected), 1.5s room noise calibration, broadband breath → directional wind gusts, and 80–400 Hz hum → firefly/lily luminescence.
 - **Reach In (Self-Hosted Vision)**: Local `@mediapipe/tasks-vision` WASM + `hand_landmarker.task` smoothed through a `OneEuroFilter`, rendered as a floating 3D hover ring cursor (`HandRing.tsx`) for sweeping gusts, pinching blooms, calling/petting the cat, and perching the butterfly.
 - **Tabletop AR (`View on my table`)**: Feature-gated raw `gl.xr` `immersive-ar` controller with surface hit-test reticle, optional XRLightEstimate directional key light, `ShadowMaterial` contact shadows, 2-finger pinch scale/rotation, and low-density 30 cm slice diorama (`ArDiorama.tsx`).
+- **Optional Sound**: Toggle Sound on for locally synthesized breeze, birds, cat purrs, and meows. Sound pauses when the tab is hidden.
 - **Desktop & Mobile Exploration**: Full 360° camera orbit, `WASD`/Arrow keys, `Q`/`E` elevation, double-click glide, plus a touch-native virtual roaming joystick (`MobileJoystick.tsx`) on mobile viewports.
 
 ---
@@ -56,4 +57,4 @@ npm run build     # tsc --noEmit && vite build
   2. Open `https://<your-local-ip>:5174` on an ARCore Android device and accept the local certificate.
   3. Tap **View on my table**, scan a well-lit flat surface, and tap to anchor the miniature garden.
 
-*Custom shaders and interaction logic live in `src/garden3d/`, `src/features/`, and `src/components/`. Third-party CC0 Poly Haven assets and self-hosted Apache-2.0 MediaPipe artifacts are tracked separately in `CREDITS.md`.*
+*Custom shaders and interaction logic live in `src/garden3d/`, `src/features/`, and `src/components/`. The scene uses CC0 Poly Haven assets and self-hosted Apache-2.0 MediaPipe artifacts.*

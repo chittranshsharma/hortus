@@ -20,7 +20,7 @@ export const HandPill: React.FC<HandPillProps> = ({
 }) => {
   const [status, setStatus] = useState<HandStatusSnapshot>({
     phase: 'starting',
-    delegate: 'GPU',
+    delegate: 'CPU',
     handDetected: false,
     gesture: 'none',
   });

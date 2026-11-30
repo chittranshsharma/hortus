@@ -8,11 +8,11 @@ import { getLoadedTslLibrary, isWebGpuRenderer } from './renderer/RendererFactor
 import type { InterpolatedLightState } from './types';
 
 const MODEL_PATHS = {
-  shrub3: '/assets/models/shrub_03/shrub_03_1k.gltf',
-  fern: '/assets/models/fern_02/fern_02_1k.gltf',
-  celandine: '/assets/models/celandine_01/celandine_01_1k.gltf',
+  shrub3: '/assets/models/shrub_03/optimized.glb',
+  fern: '/assets/models/fern_02/optimized.glb',
+  celandine: '/assets/models/celandine_01/optimized.glb',
   sorrel: '/assets/models/shrub_sorrel_01/shrub_sorrel_01_1k.gltf',
-  periwinkle: '/assets/models/periwinkle_plant/periwinkle_plant_1k.gltf',
+  periwinkle: '/assets/models/periwinkle_plant/optimized.glb',
   bench: '/assets/models/painted_wooden_bench/painted_wooden_bench_1k.gltf',
   wateringCan: '/assets/models/watering_can_metal_01/watering_can_metal_01_1k.gltf',
   empodium: '/assets/models/flower_empodium/flower_empodium_1k.gltf',
@@ -32,7 +32,7 @@ function usePbrMaterial(
   const { gl } = useThree();
 
   const mat = useMemo(() => {
-    const aniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
+    const aniso = Math.min(4, gl.capabilities.getMaxAnisotropy());
     const loader = new THREE.TextureLoader();
 
     const prep = (url: string, srgb = false) => {
@@ -59,7 +59,7 @@ function usePbrMaterial(
       roughness,
       metalness: 0,
     });
-  }, [basePath, gl, hasAo, normalScale, repeat, roughness]);
+  }, [basePath, gl, hasAo, normalScale, repeat[0], repeat[1], roughness]);
 
   useEffect(() => {
     return () => {
@@ -84,7 +84,7 @@ function TreeAndHedgeBackdrop({ wind }: { wind: WindSystem }) {
   const hedgeLeafRef = useRef<THREE.InstancedMesh>(null!);
 
   const treeTextures = useMemo(() => {
-    const aniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
+    const aniso = Math.min(4, gl.capabilities.getMaxAnisotropy());
     const loader = new THREE.TextureLoader();
 
     const prepBark = (u: string, srgb = false) => {
@@ -430,19 +430,46 @@ function PolyHavenModels({ onModelsReady }: { onModelsReady?: () => void }) {
     meadow.scene,
   ]);
 
-  return (
-    <>
-      {staticInstances.map((item, idx) => (
-        <primitive
-          key={idx}
-          object={item.obj}
-          position={item.pos}
-          rotation={[0, item.rotY, 0]}
-          scale={item.scale}
-        />
-      ))}
-    </>
-  );
+  const modelBatch = useMemo(() => {
+    const batches = new Map<string, { mesh: THREE.Mesh; matrices: THREE.Matrix4[] }>();
+    const placement = new THREE.Object3D();
+    for (const item of staticInstances) {
+      placement.position.set(...item.pos);
+      placement.rotation.set(0, item.rotY, 0);
+      placement.scale.setScalar(item.scale);
+      placement.updateMatrix();
+      item.obj.updateMatrixWorld(true);
+      item.obj.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        const key = `${object.geometry.uuid}:${materials.map((m) => m.uuid).join(',')}:${object.castShadow}`;
+        let batch = batches.get(key);
+        if (!batch) {
+          batch = { mesh: object, matrices: [] };
+          batches.set(key, batch);
+        }
+        batch.matrices.push(new THREE.Matrix4().multiplyMatrices(placement.matrix, object.matrixWorld));
+      });
+    }
+    const group = new THREE.Group();
+    for (const { mesh, matrices } of batches.values()) {
+      const instance = new THREE.InstancedMesh(mesh.geometry, mesh.material, matrices.length);
+      matrices.forEach((matrix, index) => instance.setMatrixAt(index, matrix));
+      instance.castShadow = mesh.castShadow;
+      instance.receiveShadow = true;
+      instance.computeBoundingSphere();
+      group.add(instance);
+    }
+    return group;
+  }, [staticInstances]);
+
+  useEffect(() => () => {
+    modelBatch.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
+    });
+  }, [modelBatch]);
+
+  return <primitive object={modelBatch} dispose={null} />;
 }
 
 /** Mossy dry-stone boundary wall with an open garden archway leading to the outer meadow */

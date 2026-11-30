@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { gardenAudio } from '../features/audio/GardenAudio';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { WindSystem } from './WindSystem';
 import { getTerrainHeight } from './terrainHeight';
@@ -62,6 +63,13 @@ export function CameraController({
   const isNarrow = size.width < 700;
   const restRadius = isNarrow ? 3.85 : 3.2;
 
+  useEffect(() => {
+    if (camera instanceof THREE.PerspectiveCamera) {
+      camera.fov = size.width / size.height < 0.85 ? 58 : size.height < 500 ? 46 : 38;
+      camera.updateProjectionMatrix();
+    }
+  }, [camera, size.width, size.height]);
+
   const homeTarget = useMemo(() => new THREE.Vector3(0.45, 0.86, -0.35), []);
   const roamGoal = useRef(new THREE.Vector3(0.45, 0.86, -0.35));
   const currentTarget = useRef(new THREE.Vector3(0.45, 0.86, -0.35));
@@ -102,7 +110,12 @@ export function CameraController({
     }
   }, [resetSignal, homeTarget, restRadius]);
 
+  useEffect(() => {
+    if (!isRoamedRef.current) spherical.current.radius = restRadius;
+  }, [restRadius]);
+
   useFrame((_, dt) => {
+    if (paused) return;
     const safeDt = Math.min(dt, 0.05);
     idleTimerRef.current += safeDt;
     pointerRef.current.idleSeconds += safeDt;
@@ -222,6 +235,7 @@ export function CameraController({
     const canvas = gl.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerId === 99001) return;
       if (introActiveRef.current) return;
       if ((e.target as HTMLElement).closest('button, input, a')) return;
       idleTimerRef.current = 0;
@@ -232,6 +246,7 @@ export function CameraController({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerId === 99001) return;
       if (!drag.current.active || introActiveRef.current) return;
       if (toyStateRef.current.ballDragging) {
         drag.current.x = e.clientX;
@@ -370,6 +385,7 @@ export function WindInteraction({
       } else if (ev.type === 'ripple') {
         onGroundRipple(ev.x, ev.z);
       } else if (ev.type === 'call_cat') {
+        gardenAudio.play('meow');
         const toy = toyStateRef.current;
         toy.treatActive = true;
         toy.treatAge = 0;
@@ -414,6 +430,7 @@ export function WindInteraction({
     };
 
     const onDown = (e: PointerEvent) => {
+      if (e.pointerId === 99001) return;
       if (introActiveRef.current) return;
       if ((e.target as HTMLElement).closest('button, input, a')) return;
       const now = performance.now();
@@ -445,6 +462,7 @@ export function WindInteraction({
     };
 
     const onMove = (e: PointerEvent) => {
+      if (e.pointerId === 99001) return;
       const now = performance.now();
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
@@ -519,6 +537,7 @@ export function WindInteraction({
     };
 
     const onUp = (e: PointerEvent) => {
+      if (e.pointerId === 99001) return;
       if (introActiveRef.current) {
         downScreen.current.active = false;
         return;

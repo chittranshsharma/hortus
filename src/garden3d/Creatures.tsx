@@ -240,9 +240,9 @@ export function Butterfly({
         vel.multiplyScalar(Math.exp(-8 * safeDt));
         pos.lerp(scratchTarget, clamp(safeDt * 5, 0, 1));
         flapSpeedRef.current = lerp(flapSpeedRef.current, 1.8, safeDt * 3.5);
-      } else {
+      } else if (Number.isFinite(dist) && dist > 1e-4) {
         perchedRef.current = false;
-        scratchSteer.copy(scratchDelta).normalize().multiplyScalar(clamp(dist * 1.8, 0.8, 2.4));
+        scratchSteer.copy(scratchDelta).multiplyScalar(clamp(dist * 1.8, 0.8, 2.4) / dist);
         flapSpeedRef.current = lerp(flapSpeedRef.current, 9.0, safeDt * 3);
       }
     } else if (pointerIdle && lilyPositions.length > 0) {
@@ -808,10 +808,9 @@ export function PollenMotes({
     const t = elapsedRef.current;
 
     if (matRef.current) {
-      const humPulse = inputChannelRef?.current?.humLevel ?? 0;
       const nightMix = 1 - lightStateRef.current.nightFactor * 0.75;
-      matRef.current.opacity = clamp(0.18 + 0.54 * nightMix + humPulse * 0.28, 0.18, 0.98);
-      matRef.current.emissiveIntensity = 0.45 + humPulse * 1.4;
+      matRef.current.opacity = clamp(0.18 + 0.54 * nightMix, 0.18, 0.98);
+      matRef.current.emissiveIntensity = 0.45;
     }
 
     for (let i = 0; i < data.length; i++) {
@@ -937,9 +936,8 @@ export function Fireflies({
     if (!vis || paused) return;
 
     if (matRef.current) {
-      const humPulse = inputChannelRef?.current?.humLevel ?? 0;
-      matRef.current.opacity = clamp(opacity + humPulse * 0.35, 0, 1);
-      matRef.current.emissiveIntensity = 2.8 + humPulse * 2.4;
+      matRef.current.opacity = clamp(opacity, 0, 1);
+      matRef.current.emissiveIntensity = 2.8;
     }
 
     const safeDt = Math.min(dt, 0.05);
