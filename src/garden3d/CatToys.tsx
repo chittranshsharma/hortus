@@ -250,8 +250,8 @@ export function CatToys({
         const targetX = ptr.inside ? THREE.MathUtils.clamp(ptr.worldX, -2.1, 2.5) : st.featherPos.x;
         const targetZ = ptr.inside ? THREE.MathUtils.clamp(ptr.worldZ, -2.4, 1.9) : st.featherPos.z;
         const groundY = getTerrainHeight(targetX, targetZ);
-        const speedLift = THREE.MathUtils.clamp(ptr.speed * 0.0008, 0, 0.25);
-        const targetY = groundY + 0.42 + speedLift;
+        const speedLift = THREE.MathUtils.clamp(ptr.speed * 0.0005, 0, 0.18);
+        const targetY = groundY + 0.26 + speedLift;
 
         scratchTarget.set(targetX, targetY, targetZ);
         scratchDelta.subVectors(scratchTarget, tipPosRef.current);

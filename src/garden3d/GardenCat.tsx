@@ -5,12 +5,14 @@ import { getTerrainHeight } from './terrainHeight';
 import type { WindSystem } from './WindSystem';
 import type { InterpolatedLightState, PointerTelemetry } from './types';
 import type { ToyState } from './CatToys';
+import type { KnockedPropsSharedState } from './KnockableProps';
 import type { SharedInputChannel } from './InputIntents';
 
 interface CatProps {
   wind: WindSystem;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
   inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
+  knockedPropsRef?: React.MutableRefObject<KnockedPropsSharedState>;
   butterflyPosRef: React.MutableRefObject<THREE.Vector3>;
   beePosRef: React.MutableRefObject<THREE.Vector3>;
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
@@ -186,6 +188,7 @@ export function GardenCat({
   wind,
   pointerRef,
   inputChannelRef,
+  knockedPropsRef,
   butterflyPosRef,
   beePosRef,
   lightStateRef,
@@ -214,6 +217,8 @@ export function GardenCat({
   const prevStepPosRef = useRef(new THREE.Vector3(1.62, 0, 0.08));
   const stuckTimerRef = useRef(0);
   const handPetCooldownRef = useRef(0);
+  const lastKnockSeqRef = useRef(0);
+  const sniffTargetPropRef = useRef(false);
   const yawRef = useRef(-0.74);
   const targetRef = useRef(new THREE.Vector3(1.62, 0, 0.08));
   const stateRef = useRef<CatState>('sit');
@@ -406,8 +411,18 @@ export function GardenCat({
       stateRef.current = 'walk';
       timerRef.current = 4.5;
     } else if (r < 0.92) {
-      stateRef.current = 'watch';
-      timerRef.current = 3.6;
+      // Playful mood: trot over to bat an upright prop near the clearing
+      const props = knockedPropsRef?.current?.props;
+      const upright = props ? props.filter((p) => !p.tipped && !p.recovering && p.cooldown <= 0) : [];
+      if (upright.length > 0 && Math.random() < 0.55) {
+        const pick = upright[Math.floor(Math.random() * upright.length)];
+        targetRef.current.set(pick.x - 0.28, getTerrainHeight(pick.x - 0.28, pick.z), pick.z);
+        stateRef.current = 'trot';
+        timerRef.current = 3.2;
+      } else {
+        stateRef.current = 'watch';
+        timerRef.current = 3.6;
+      }
     } else {
       stateRef.current = 'nap';
       timerRef.current = 5.5;
@@ -445,6 +460,22 @@ export function GardenCat({
     blinkTimerRef.current -= safeDt;
     if (blinkTimerRef.current < -0.18) {
       blinkTimerRef.current = purrTimerRef.current > 0 ? 1.6 : 2.6 + Math.random() * 3.5;
+    }
+
+    // Stage 3: React with startle -> pause -> curious sniff whenever any prop gets tipped
+    const kp = knockedPropsRef?.current;
+    if (kp && kp.lastKnocked.seq !== lastKnockSeqRef.current) {
+      lastKnockSeqRef.current = kp.lastKnocked.seq;
+      if (stateRef.current !== 'startled') {
+        stateRef.current = 'startled';
+        timerRef.current = 0.7;
+        targetRef.current.set(
+          kp.lastKnocked.x - 0.34,
+          getTerrainHeight(kp.lastKnocked.x - 0.34, kp.lastKnocked.z),
+          kp.lastKnocked.z
+        );
+        sniffTargetPropRef.current = true;
+      }
     }
 
     // 1. Reactive triggers (Wind startle, Feather Wand, Yarn Ball, Treat)
@@ -500,11 +531,34 @@ export function GardenCat({
 
     timerRef.current -= safeDt;
     if (timerRef.current <= 0 && !toy.featherActive && !toy.ballActive && !toy.treatActive) {
-      if (stateRef.current === 'walk' && Math.hypot(pos.x - 1.42, pos.z - 0.35) < 0.28) {
+      if (sniffTargetPropRef.current && stateRef.current === 'startled') {
+        sniffTargetPropRef.current = false;
+        stateRef.current = 'walk';
+        timerRef.current = 3.0;
+      } else if (stateRef.current === 'walk' && Math.hypot(pos.x - 1.42, pos.z - 0.35) < 0.28) {
         stateRef.current = 'sniff';
         timerRef.current = 3.2;
       } else {
         chooseNextBehavior(night);
+      }
+    }
+
+    // Playful bat when cat walks right next to an upright prop
+    if (kp && (stateRef.current === 'trot' || stateRef.current === 'pounce')) {
+      for (let i = 0; i < kp.props.length; i++) {
+        const pr = kp.props[i];
+        if (!pr.tipped && !pr.recovering && pr.cooldown <= 0) {
+          const pd = Math.hypot(pr.x - pos.x, pr.z - pos.z);
+          if (pd < pr.radius + 0.36 && (stateRef.current === 'pounce' || Math.hypot(targetRef.current.x - (pr.x - 0.28), targetRef.current.z - pr.z) < 0.2)) {
+            kp.catBatTrigger.pending = true;
+            kp.catBatTrigger.id = pr.id;
+            kp.catBatTrigger.impulseX = pr.x - pos.x;
+            kp.catBatTrigger.impulseZ = pr.z - pos.z;
+            stateRef.current = 'sit';
+            timerRef.current = 1.6;
+            break;
+          }
+        }
       }
     }
 

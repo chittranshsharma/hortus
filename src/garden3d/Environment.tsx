@@ -319,14 +319,13 @@ function TreeAndHedgeBackdrop({ wind }: { wind: WindSystem }) {
  * Real Poly Haven plants, wildflowers, 3D grass tufts, painted wooden bench,
  * and interactive galvanized metal watering can.
  */
-function PolyHavenModels({ onWaterGarden }: { onWaterGarden: () => void }) {
+function PolyHavenModels() {
   const shrub3 = useGLTF(MODEL_PATHS.shrub3);
   const fern = useGLTF(MODEL_PATHS.fern);
   const celandine = useGLTF(MODEL_PATHS.celandine);
   const sorrel = useGLTF(MODEL_PATHS.sorrel);
   const periwinkle = useGLTF(MODEL_PATHS.periwinkle);
   const bench = useGLTF(MODEL_PATHS.bench);
-  const wateringCan = useGLTF(MODEL_PATHS.wateringCan);
   const empodium = useGLTF(MODEL_PATHS.empodium);
   const bermuda = useGLTF(MODEL_PATHS.bermudaGrass);
   const meadow = useGLTF(MODEL_PATHS.meadowGrass);
@@ -399,19 +398,6 @@ function PolyHavenModels({ onWaterGarden }: { onWaterGarden: () => void }) {
     meadow.scene,
   ]);
 
-  const canClone = useMemo(() => {
-    const c = wateringCan.scene.clone(true);
-    c.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-    return c;
-  }, [wateringCan.scene]);
-
-  const canY = useMemo(() => getTerrainHeight(2.1, 0.65) - 0.015, []);
-
   return (
     <>
       {staticInstances.map((item, idx) => (
@@ -423,24 +409,6 @@ function PolyHavenModels({ onWaterGarden }: { onWaterGarden: () => void }) {
           scale={item.scale}
         />
       ))}
-
-      {/* Interactive galvanized watering can beside the garden bed */}
-      <primitive
-        object={canClone}
-        position={[2.1, canY, 0.65]}
-        rotation={[0, -2.3, 0]}
-        scale={1.35}
-        onClick={(e: { stopPropagation: () => void }) => {
-          e.stopPropagation();
-          onWaterGarden();
-        }}
-        onPointerEnter={() => {
-          document.body.style.cursor = 'pointer';
-        }}
-        onPointerLeave={() => {
-          document.body.style.cursor = '';
-        }}
-      />
     </>
   );
 }
@@ -770,11 +738,9 @@ export function CottageFlowers() {
 export function GardenEnvironment({
   wind,
   lightStateRef,
-  onWaterGarden,
 }: {
   wind: WindSystem;
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
-  onWaterGarden: () => void;
 }) {
   return (
     <>
@@ -783,7 +749,7 @@ export function GardenEnvironment({
       <CottageFlowers />
       <TreeAndHedgeBackdrop wind={wind} />
       <Suspense fallback={null}>
-        <PolyHavenModels onWaterGarden={onWaterGarden} />
+        <PolyHavenModels />
       </Suspense>
     </>
   );

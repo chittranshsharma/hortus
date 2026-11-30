@@ -13,6 +13,10 @@ import { GardenEnvironment } from './Environment';
 import { GardenCat } from './GardenCat';
 import { CatToys, createInitialToyState } from './CatToys';
 import {
+  createKnockedPropsShared,
+  KnockableProps,
+} from './KnockableProps';
+import {
   MAX_PLANTED_POOL,
   PlantedLilies,
 } from './PlantedLilies';
@@ -68,6 +72,8 @@ function SceneInner({
   rainEnabled,
   photoMode,
   resetSignal,
+  resetPropsSignal,
+  onPropStateChange,
   onRoamChange,
   statsRef,
   inputChannelRef,
@@ -95,6 +101,8 @@ function SceneInner({
   rainEnabled: boolean;
   photoMode: boolean;
   resetSignal: number;
+  resetPropsSignal: number;
+  onPropStateChange?: (anyTipped: boolean) => void;
   onRoamChange?: (roamed: boolean) => void;
   statsRef: React.MutableRefObject<DevStats>;
   inputChannelRef: React.MutableRefObject<SharedInputChannel>;
@@ -151,6 +159,7 @@ function SceneInner({
     }))
   );
   const toyStateRef = useRef(createInitialToyState());
+  const knockedPropsRef = useRef(createKnockedPropsShared());
   const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
 
   const readyCalledRef = useRef(false);
@@ -333,7 +342,17 @@ function SceneInner({
       <GardenEnvironment
         wind={wind}
         lightStateRef={lightStateRef}
+      />
+
+      <KnockableProps
+        sharedRef={knockedPropsRef}
+        toyStateRef={toyStateRef}
+        wetnessRef={wetnessRef}
+        resetPropsSignal={resetPropsSignal}
+        paused={paused}
         onWaterGarden={onWaterGarden}
+        onPropStateChange={onPropStateChange}
+        onDiscover={onDiscover}
       />
 
       <CatToys
@@ -348,6 +367,7 @@ function SceneInner({
         wind={wind}
         pointerRef={pointerRef}
         inputChannelRef={inputChannelRef}
+        knockedPropsRef={knockedPropsRef}
         butterflyPosRef={butterflyPosRef}
         beePosRef={beePosRef}
         lightStateRef={lightStateRef}
@@ -424,6 +444,8 @@ interface GardenSceneProps {
   rainEnabled: boolean;
   photoMode: boolean;
   resetSignal: number;
+  resetPropsSignal: number;
+  onPropStateChange?: (anyTipped: boolean) => void;
   onRoamChange?: (roamed: boolean) => void;
   statsRef: React.MutableRefObject<DevStats>;
   onGust: (normX: number, strength: number) => void;
@@ -451,6 +473,8 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   rainEnabled,
   photoMode,
   resetSignal,
+  resetPropsSignal,
+  onPropStateChange,
   onRoamChange,
   statsRef,
   onGust,
@@ -538,6 +562,8 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
         rainEnabled={rainEnabled}
         photoMode={photoMode}
         resetSignal={resetSignal}
+        resetPropsSignal={resetPropsSignal}
+        onPropStateChange={onPropStateChange}
         onRoamChange={onRoamChange}
         statsRef={statsRef}
         inputChannelRef={inputChannelRef}

@@ -7,6 +7,7 @@ interface GardenOverlayProps {
   toolMode: ToolMode;
   toyMode: ToyMode;
   plantedCount: number;
+  anyPropsTipped: boolean;
   paused: boolean;
   rainEnabled: boolean;
   photoMode: boolean;
@@ -22,6 +23,7 @@ interface GardenOverlayProps {
   onToggleTool: (nextTool: ToolMode) => void;
   onToggleToy: (nextToy: ToyMode) => void;
   onClearPlanted: () => void;
+  onResetProps: () => void;
   onTogglePause: () => void;
   onSendBreeze: () => void;
   onWaterGarden: () => void;
@@ -40,6 +42,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     toolMode,
     toyMode,
     plantedCount,
+    anyPropsTipped,
     paused,
     rainEnabled,
     photoMode,
@@ -55,6 +58,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onToggleTool,
     onToggleToy,
     onClearPlanted,
+    onResetProps,
     onTogglePause,
     onSendBreeze,
     onWaterGarden,
@@ -211,6 +215,16 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               >
                 Feather
               </button>
+              {anyPropsTipped && (
+                <button
+                  type="button"
+                  className="ctrl-btn"
+                  onClick={onResetProps}
+                  aria-label="Set tipped garden props upright"
+                >
+                  Set upright
+                </button>
+              )}
             </div>
 
             <div className="time-segmented" role="radiogroup" aria-label="Time of day">

@@ -48,6 +48,8 @@ const App: React.FC = () => {
   const [photoMode, setPhotoMode] = useState<boolean>(false);
   const [roamed, setRoamed] = useState<boolean>(false);
   const [resetSignal, setResetSignal] = useState<number>(0);
+  const [resetPropsSignal, setResetPropsSignal] = useState<number>(0);
+  const [anyPropsTipped, setAnyPropsTipped] = useState<boolean>(false);
   const [introPlaying, setIntroPlaying] = useState<boolean>(false);
   const [introUiRevealed, setIntroUiRevealed] = useState<boolean>(false);
   const initialIntroStartedRef = useRef<boolean>(false);
@@ -293,6 +295,12 @@ const App: React.FC = () => {
     setRoamed(false);
   }, []);
 
+  const handleResetProps = useCallback(() => {
+    setResetPropsSignal((s) => s + 1);
+    setAnyPropsTipped(false);
+    handleDiscover('Garden pot, can, and bucket set back upright.');
+  }, [handleDiscover]);
+
   const handleIntroRevealUi = useCallback(() => {
     setIntroUiRevealed(true);
   }, []);
@@ -349,6 +357,8 @@ const App: React.FC = () => {
               rainEnabled={rainEnabled}
               photoMode={photoMode}
               resetSignal={resetSignal}
+              resetPropsSignal={resetPropsSignal}
+              onPropStateChange={setAnyPropsTipped}
               onRoamChange={setRoamed}
               statsRef={statsRef}
               onGust={handleGust}
@@ -374,6 +384,7 @@ const App: React.FC = () => {
         toolMode={toolMode}
         toyMode={toyMode}
         plantedCount={plantedLilies.length}
+        anyPropsTipped={anyPropsTipped}
         paused={paused}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
@@ -389,6 +400,7 @@ const App: React.FC = () => {
         onToggleTool={handleToggleTool}
         onToggleToy={handleToggleToy}
         onClearPlanted={handleClearPlanted}
+        onResetProps={handleResetProps}
         onTogglePause={handleTogglePause}
         onSendBreeze={handleSendBreeze}
         onWaterGarden={handleWaterGarden}
