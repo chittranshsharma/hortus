@@ -267,10 +267,12 @@ export class HandTrackingController {
     ch.handNdcY = ndcY;
     ch.cursorSpeed = ndcSpeed * 120;
 
-    // Pinch hysteresis
+    // Pinch hysteresis. Mobile selfie cameras rarely resolve fingertip contact
+    // tightly enough for the old 0.34 threshold, especially at arm's length.
+    // The wider engage/release gap keeps activation easy without flickering.
     const palmSize = Math.max(0.03, this.dist2d(lms[5], lms[17]));
     const pinchRatio = this.dist2d(thumbTip, indexTip) / palmSize;
-    const pinching = this.wasPinching ? pinchRatio < 0.52 : pinchRatio < 0.34;
+    const pinching = this.wasPinching ? pinchRatio < 0.78 : pinchRatio < 0.58;
 
     const indexExtended = this.dist2d(wrist, indexTip) > this.dist2d(wrist, indexPip) * 1.12;
     const middleCurled = this.dist2d(wrist, middleTip) < this.dist2d(wrist, middlePip) * 1.15;
@@ -285,7 +287,8 @@ export class HandTrackingController {
     ch.handGesture = gesture;
     ch.handIndexSteady = !pinching && ndcSpeed < 0.42;
 
-    // Edge-triggered pinch -> toggle nearest lily or nudge yarn ball
+    // Edge-triggered pinch. HandRing resolves the exact object beneath the
+    // fingertip ray; this never snaps to a nearby lily.
     if (pinching && !this.wasPinching) {
       ch.handPinchPending = true;
     }

@@ -2,13 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { takeGardenArSession } from './sessionRequest';
-import { ArDiorama } from '../../garden3d/ArDiorama';
-import type { SavedPlantedLily } from '../../utils/storage';
-import type { WindSystem } from '../../garden3d/WindSystem';
 
 interface ArSessionControllerProps {
-  wind: WindSystem;
-  plantedLilies: SavedPlantedLily[];
+  worldRootRef: React.MutableRefObject<THREE.Group | null>;
   overlayRoot: HTMLElement | null;
   onSessionStateChange: (active: boolean) => void;
   onPlacedChange: (placed: boolean) => void;
@@ -37,8 +33,7 @@ interface XrSessionLike {
 }
 
 export const ArSessionController: React.FC<ArSessionControllerProps> = ({
-  wind,
-  plantedLilies,
+  worldRootRef,
   overlayRoot,
   onSessionStateChange,
   onPlacedChange,
@@ -59,8 +54,14 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
   const yawRef = useRef(0);
   const lightDirRef = useRef(new THREE.Vector3(0.55, 1.0, 0.5).normalize());
   const lightIntensityRef = useRef(1.85);
+  const anchorPosition = useMemo(() => new THREE.Vector3(), []);
+  const anchorQuaternion = useMemo(() => new THREE.Quaternion(), []);
+  const anchorScale = useMemo(() => new THREE.Vector3(), []);
+  const yawQuaternion = useMemo(() => new THREE.Quaternion(), []);
+  const upAxis = useMemo(() => new THREE.Vector3(0, 1, 0), []);
 
   const reticleRef = useRef<THREE.Mesh>(null!);
+  const arLightRef = useRef<THREE.DirectionalLight>(null!);
   const hitTestSourceRef = useRef<{ cancel: () => void } | null>(null);
   const refSpaceRef = useRef<unknown>(null);
   const lightProbeRef = useRef<unknown>(null);
@@ -213,6 +214,12 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
 
       scaleRef.current = 1.0;
       yawRef.current = 0;
+      if (worldRootRef.current) {
+        worldRootRef.current.visible = true;
+        worldRootRef.current.position.set(0, 0, 0);
+        worldRootRef.current.quaternion.identity();
+        worldRootRef.current.scale.setScalar(1);
+      }
       gl.xr.enabled = savedXrEnabled;
       scene.background = savedBg;
       scene.fog = savedFog;
@@ -276,7 +283,7 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
       cancelled = true;
       void cleanupSession();
     };
-  }, [gl, scene, camera, overlayRoot, onSessionStateChange, onPlacedChange, onSurfaceChange, onExit, placeOnSurface]);
+  }, [gl, scene, camera, overlayRoot, onSessionStateChange, onPlacedChange, onSurfaceChange, onExit, placeOnSurface, worldRootRef]);
 
   useFrame((_state, _dt, xrFrame) => {
     const frame = xrFrame as unknown as XrFrameLike | undefined;
@@ -310,6 +317,10 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
         lightIntensityRef.current = THREE.MathUtils.clamp(lum * 1.35 + 0.9, 0.9, 3.0);
       }
     }
+    if (arLightRef.current) {
+      arLightRef.current.position.copy(lightDirRef.current).multiplyScalar(1.4);
+      arLightRef.current.intensity = THREE.MathUtils.clamp(lightIntensityRef.current, 0.8, 2.4);
+    }
 
     if (surfaceFoundRef.current !== reticleValidRef.current) {
       surfaceFoundRef.current = reticleValidRef.current;
@@ -325,21 +336,37 @@ export const ArSessionController: React.FC<ArSessionControllerProps> = ({
         );
       }
     }
+
+    // AR uses the actual garden that is already loaded on the page. Freeze its
+    // simulation, miniaturize it at the hit-test anchor, and retain all real
+    // materials, flowers, cottage details, cat, paths and planting—not a fake
+    // low-poly tray.
+    const world = worldRootRef.current;
+    if (world) {
+      world.visible = placedRef.current;
+      if (placedRef.current) {
+        anchorMatrixRef.current.decompose(anchorPosition, anchorQuaternion, anchorScale);
+        yawQuaternion.setFromAxisAngle(upAxis, yawRef.current);
+        anchorQuaternion.multiply(yawQuaternion);
+        world.position.copy(anchorPosition);
+        world.quaternion.copy(anchorQuaternion);
+        world.scale.setScalar(0.085 * scaleRef.current);
+      }
+    }
   });
 
   return (
     <>
       <mesh ref={reticleRef} geometry={reticleGeo} material={reticleMat} visible={false} />
-      <ArDiorama
-        wind={wind}
-        plantedLilies={plantedLilies}
-        placed={placed}
-        anchorMatrix={anchorMatrixRef.current}
-        scaleRef={scaleRef}
-        yawRef={yawRef}
-        lightDirRef={lightDirRef}
-        lightIntensityRef={lightIntensityRef}
-      />
+      {placed && <ambientLight intensity={0.38} color="#fff1d7" />}
+      {placed && (
+        <directionalLight
+          ref={arLightRef}
+          position={[0.7, 1.4, 0.8]}
+          color="#ffe6be"
+          intensity={1.6}
+        />
+      )}
     </>
   );
 };

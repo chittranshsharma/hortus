@@ -204,6 +204,7 @@ function SceneInner({
   const toyStateRef = useRef(createInitialToyState());
   const knockedPropsRef = useRef(createKnockedPropsShared());
   const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
+  const worldRootRef = useRef<THREE.Group | null>(null);
 
   const readyCalledRef = useRef(false);
   const hdriReadyRef = useRef(false);
@@ -352,7 +353,7 @@ function SceneInner({
   return (
     <>
       {!arActive && <color attach="background" args={['#1d2715']} />}
-      <group visible={!arActive}>
+      <group ref={worldRootRef} name="hortus-world" visible={!arActive}>
         <CinematicIntro
           wind={wind}
           active={introPlaying}
@@ -535,8 +536,7 @@ function SceneInner({
       {arRequested && (
         <Suspense fallback={null}>
           <LazyArSessionController
-            wind={wind}
-            plantedLilies={plantedLilies}
+            worldRootRef={worldRootRef}
             overlayRoot={arOverlayRoot}
             onSessionStateChange={onArSessionStateChange}
             onPlacedChange={onArPlacedChange}

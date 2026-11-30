@@ -61,7 +61,7 @@ export const HandPill: React.FC<HandPillProps> = ({
     if (!status.handDetected) {
       label = 'Raise your hand into view';
     } else if (status.gesture === 'pinch') {
-      label = 'Pinch · opening nearby lily or toy';
+      label = 'Pinch recognized · activating what you touch';
     } else if (status.gesture === 'point') {
       label = 'Steady finger · perch butterfly or call cat';
     } else {

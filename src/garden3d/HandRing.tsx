@@ -5,12 +5,22 @@ import { getTerrainHeight } from './terrainHeight';
 import { pushIntentEvent } from './InputIntents';
 import type { SharedInputChannel } from './InputIntents';
 
+interface R3fInteractiveInstance {
+  handlers?: {
+    onClick?: (event: unknown) => void;
+  };
+}
+
+type InteractiveObject = THREE.Object3D & {
+  __r3f?: R3fInteractiveInstance;
+};
+
 export function HandRing({
   inputChannelRef,
 }: {
   inputChannelRef: React.MutableRefObject<SharedInputChannel>;
 }) {
-  const { camera, scene, gl } = useThree();
+  const { camera, scene } = useThree();
   const groupRef = useRef<THREE.Group>(null!);
   const outerMatRef = useRef<THREE.MeshBasicMaterial>(null!);
   const innerMatRef = useRef<THREE.MeshBasicMaterial>(null!);
@@ -20,6 +30,42 @@ export function HandRing({
   const scratchHit = useMemo(() => new THREE.Vector3(), []);
   const smoothPos = useMemo(() => new THREE.Vector3(0.45, 1.0, 0.25), []);
   const initializedRef = useRef(false);
+
+  const activateExactTarget = (ndc: THREE.Vector2): boolean => {
+    raycaster.setFromCamera(ndc, camera);
+    const intersections = raycaster.intersectObjects(scene.children, true);
+
+    for (const hit of intersections) {
+      let target: InteractiveObject | null = hit.object as InteractiveObject;
+      while (target) {
+        const handler = target.__r3f?.handlers?.onClick;
+        if (handler) {
+          const nativeEvent = new PointerEvent('click', {
+            bubbles: true,
+            pointerId: 99001,
+            pointerType: 'pen',
+            isPrimary: true,
+          });
+          handler({
+            ...hit,
+            camera,
+            delta: 0,
+            eventObject: target,
+            intersections,
+            nativeEvent,
+            object: hit.object,
+            pointer: ndc,
+            ray: raycaster.ray,
+            stopPropagation: () => {},
+            unprojectedPoint: hit.point,
+          });
+          return true;
+        }
+        target = target.parent as InteractiveObject | null;
+      }
+    }
+    return false;
+  };
 
 
   const geos = useMemo(
@@ -95,16 +141,12 @@ export function HandRing({
     ch.cursorActive = true;
     if (ch.handPinchPending) {
       ch.handPinchPending = false;
-      const canvas = gl.domElement;
-      const rect = canvas.getBoundingClientRect();
-      const clientX = rect.left + (scratchNdc.x + 1) * rect.width / 2;
-      const clientY = rect.top + (1 - scratchNdc.y) * rect.height / 2;
-      // Use the same pointer route as a normal tap for every garden object.
-      const event = { bubbles: true, clientX, clientY, pointerId: 99001, pointerType: 'pen', isPrimary: true };
-      canvas.dispatchEvent(new PointerEvent('pointerdown', { ...event, buttons: 1 }));
-      canvas.dispatchEvent(new PointerEvent('pointerup', { ...event, buttons: 0 }));
-      canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX, clientY }));
-      pushIntentEvent(ch, 'grab_toy', wx, wy, wz);
+      // Invoke the click handler on the first interactive object actually hit
+      // by the fingertip ray. Same-frame synthetic DOM taps lose R3F's pointer
+      // state on some mobile browsers.
+      if (!activateExactTarget(scratchNdc)) {
+        pushIntentEvent(ch, 'grab_toy', wx, wy, wz);
+      }
     }
 
     raycaster.ray.at(2.4, scratchHit);
