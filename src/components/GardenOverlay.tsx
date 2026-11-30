@@ -7,6 +7,7 @@ interface GardenOverlayProps {
   toolMode: ToolMode;
   toyMode: ToyMode;
   plantedCount: number;
+  lanternCount: number;
   anyPropsTipped: boolean;
   paused: boolean;
   rainEnabled: boolean;
@@ -23,6 +24,7 @@ interface GardenOverlayProps {
   onToggleTool: (nextTool: ToolMode) => void;
   onToggleToy: (nextToy: ToyMode) => void;
   onClearPlanted: () => void;
+  onClearLanterns: () => void;
   onResetProps: () => void;
   onTogglePause: () => void;
   onSendBreeze: () => void;
@@ -42,6 +44,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     toolMode,
     toyMode,
     plantedCount,
+    lanternCount,
     anyPropsTipped,
     paused,
     rainEnabled,
@@ -58,6 +61,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onToggleTool,
     onToggleToy,
     onClearPlanted,
+    onClearLanterns,
     onResetProps,
     onTogglePause,
     onSendBreeze,
@@ -71,10 +75,12 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onOpenNote,
   }) {
     const [confirmClearPlanted, setConfirmClearPlanted] = React.useState(false);
+    const [confirmClearLanterns, setConfirmClearLanterns] = React.useState(false);
 
     React.useEffect(() => {
       if (toolMode !== 'plant' || plantedCount === 0) setConfirmClearPlanted(false);
-    }, [toolMode, plantedCount]);
+      if (toolMode !== 'lanterns' || lanternCount === 0) setConfirmClearLanterns(false);
+    }, [toolMode, plantedCount, lanternCount]);
 
     const activePreset = TIME_PRESETS.find((p) => p.id === preset) ?? TIME_PRESETS[1];
     const showChrome = !introPlaying || introUiRevealed;
@@ -168,6 +174,32 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
                   aria-label={confirmClearPlanted ? 'Confirm clearing all planted lilies' : 'Clear planted lilies'}
                 >
                   {confirmClearPlanted ? 'Confirm clear?' : `Clear planted (${plantedCount})`}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`ctrl-btn${toolMode === 'lanterns' ? ' is-active' : ''}`}
+                onClick={() => onToggleTool(toolMode === 'lanterns' ? 'none' : 'lanterns')}
+                aria-pressed={toolMode === 'lanterns'}
+                aria-label={toolMode === 'lanterns' ? 'Exit Lanterns tool' : 'Activate Lanterns tool'}
+              >
+                Lanterns
+              </button>
+              {toolMode === 'lanterns' && lanternCount > 0 && (
+                <button
+                  type="button"
+                  className={`ctrl-btn${confirmClearLanterns ? ' is-active' : ''}`}
+                  onClick={() => {
+                    if (!confirmClearLanterns) {
+                      setConfirmClearLanterns(true);
+                    } else {
+                      setConfirmClearLanterns(false);
+                      onClearLanterns();
+                    }
+                  }}
+                  aria-label={confirmClearLanterns ? 'Confirm clearing all placed lanterns' : 'Clear placed lanterns'}
+                >
+                  {confirmClearLanterns ? 'Confirm clear?' : `Clear lanterns (${lanternCount})`}
                 </button>
               )}
               <button

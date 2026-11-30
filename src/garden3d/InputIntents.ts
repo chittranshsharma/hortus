@@ -112,3 +112,13 @@ export function consumeIntentEvents(
     guard++;
   }
 }
+
+const consumedEvents = new WeakSet<Event>();
+
+export function markEventConsumed(e: Event): void {
+  consumedEvents.add(e);
+}
+
+export function wasEventConsumed(e: Event): boolean {
+  return consumedEvents.has(e);
+}

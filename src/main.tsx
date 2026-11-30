@@ -5,9 +5,16 @@ import type { DevStats, ToolMode, ToyMode } from './garden3d/types';
 import {
   loadHortusState,
   saveHortusState,
+  type SavedLantern,
   type SavedPlantedLily,
 } from './utils/storage';
-import { LILY_PLACEMENTS, canPlantAtSpot, createPlantedSeed } from './garden3d/gardenLayout';
+import {
+  LILY_PLACEMENTS,
+  canPlaceLanternAt,
+  canPlantAtSpot,
+  createLanternSeed,
+  createPlantedSeed,
+} from './garden3d/gardenLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FallbackGarden } from './components/FallbackGarden';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -42,6 +49,9 @@ const App: React.FC = () => {
   const [toyMode, setToyMode] = useState<ToyMode>('none');
   const [plantedLilies, setPlantedLilies] = useState<SavedPlantedLily[]>(
     initialSavedRef.current.plantedLilies
+  );
+  const [lanterns, setLanterns] = useState<SavedLantern[]>(
+    initialSavedRef.current.lanterns
   );
   const [wateringPulse, setWateringPulse] = useState<number>(0);
   const [rainEnabled, setRainEnabled] = useState<boolean>(false);
@@ -79,8 +89,8 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const curr = loadHortusState();
-    saveHortusState({ ...curr, preset, plantedLilies });
-  }, [preset, plantedLilies]);
+    saveHortusState({ ...curr, preset, plantedLilies, lanterns });
+  }, [preset, plantedLilies, lanterns]);
 
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
@@ -239,13 +249,24 @@ const App: React.FC = () => {
       if (nextTool === 'plant') {
         setToyMode('none');
         handleDiscover('Tap highlighted dark loam soil in any garden bed to plant a lily bulb.');
+      } else if (nextTool === 'lanterns') {
+        setToyMode('none');
+        if (preset === 'morning' || preset === 'afternoon') {
+          handleDiscover(
+            'Tap the ground to place lanterns — their warm candlelights awaken automatically at Evening and Night.'
+          );
+        } else {
+          handleDiscover('Tap grass or path edges to set brass lanterns down, or tap one to toggle its flame.');
+        }
       }
     },
-    [handleDiscover]
+    [handleDiscover, preset]
   );
 
   const plantedRef = useRef(plantedLilies);
   plantedRef.current = plantedLilies;
+  const lanternsRef = useRef(lanterns);
+  lanternsRef.current = lanterns;
 
   const handlePlantLilyAt = useCallback(
     (x: number, z: number, maxAllowed: number): boolean => {
@@ -273,6 +294,38 @@ const App: React.FC = () => {
   const handleClearPlanted = useCallback(() => {
     setPlantedLilies([]);
     handleDiscover('Planted lilies cleared cleanly from the beds.');
+  }, [handleDiscover]);
+
+  const handlePlaceLanternAt = useCallback(
+    (x: number, z: number, maxAllowed: number): boolean => {
+      const current = lanternsRef.current;
+      if (current.length >= maxAllowed) {
+        handleDiscover(`Up to ${maxAllowed} brass lanterns can rest in the garden at this quality tier.`);
+        return false;
+      }
+      if (!canPlaceLanternAt(x, z, current)) {
+        handleDiscover('Choose open ground or path edge away from the cottage walls and other lanterns.');
+        return false;
+      }
+      const nextLantern = createLanternSeed(x, z);
+      setLanterns((prev) => [...prev, nextLantern]);
+      if (preset === 'morning' || preset === 'afternoon') {
+        handleDiscover('Lantern placed — switch to Evening or Night to watch it glow.');
+      } else {
+        handleDiscover('Warm lantern lit in the grass — tap it any time to extinguish or relight.');
+      }
+      return true;
+    },
+    [handleDiscover, preset]
+  );
+
+  const handleToggleLanternLit = useCallback((id: string) => {
+    setLanterns((prev) => prev.map((l) => (l.id === id ? { ...l, lit: !l.lit } : l)));
+  }, []);
+
+  const handleClearLanterns = useCallback(() => {
+    setLanterns([]);
+    handleDiscover('Placed lanterns cleared from the garden.');
   }, [handleDiscover]);
 
   const handleTogglePhotoMode = useCallback(() => {
@@ -348,6 +401,9 @@ const App: React.FC = () => {
               plantedLilies={plantedLilies}
               onPlantLilyAt={handlePlantLilyAt}
               onTogglePlantedLily={handleTogglePlantedLily}
+              lanterns={lanterns}
+              onPlaceLanternAt={handlePlaceLanternAt}
+              onToggleLanternLit={handleToggleLanternLit}
               paused={paused || reduced}
               reducedMotion={reduced}
               introPlaying={introPlaying}
@@ -384,6 +440,7 @@ const App: React.FC = () => {
         toolMode={toolMode}
         toyMode={toyMode}
         plantedCount={plantedLilies.length}
+        lanternCount={lanterns.length}
         anyPropsTipped={anyPropsTipped}
         paused={paused}
         rainEnabled={rainEnabled}
@@ -400,6 +457,7 @@ const App: React.FC = () => {
         onToggleTool={handleToggleTool}
         onToggleToy={handleToggleToy}
         onClearPlanted={handleClearPlanted}
+        onClearLanterns={handleClearLanterns}
         onResetProps={handleResetProps}
         onTogglePause={handleTogglePause}
         onSendBreeze={handleSendBreeze}

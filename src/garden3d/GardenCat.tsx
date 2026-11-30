@@ -7,12 +7,14 @@ import type { InterpolatedLightState, PointerTelemetry } from './types';
 import type { ToyState } from './CatToys';
 import type { KnockedPropsSharedState } from './KnockableProps';
 import type { SharedInputChannel } from './InputIntents';
+import type { LitLanternTarget } from './Lanterns';
 
 interface CatProps {
   wind: WindSystem;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
   inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   knockedPropsRef?: React.MutableRefObject<KnockedPropsSharedState>;
+  litLanternsRef?: React.MutableRefObject<LitLanternTarget[]>;
   butterflyPosRef: React.MutableRefObject<THREE.Vector3>;
   beePosRef: React.MutableRefObject<THREE.Vector3>;
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
@@ -189,6 +191,7 @@ export function GardenCat({
   pointerRef,
   inputChannelRef,
   knockedPropsRef,
+  litLanternsRef,
   butterflyPosRef,
   beePosRef,
   lightStateRef,
@@ -367,10 +370,28 @@ export function GardenCat({
   const chooseNextBehavior = (nightFactor: number) => {
     const pos = posRef.current;
 
-    // Night: settle near cottage glow / warm porch
-    if (nightFactor > 0.68) {
-      if (Math.hypot(pos.x - 2.15, pos.z - -1.9) > 0.38) {
-        targetRef.current.set(2.12, getTerrainHeight(2.12, -1.85), -1.85);
+    // Night: seek nearest lit lantern's warm golden pool or cottage porch glow
+    if (nightFactor > 0.65) {
+      let restX = 2.12;
+      let restZ = -1.85;
+      const lanterns = litLanternsRef?.current;
+      if (lanterns) {
+        let bestDSq = 9999;
+        for (let i = 0; i < lanterns.length; i++) {
+          const ln = lanterns[i];
+          if (ln.active && ln.glow > 0.25 && ln.pos.y < 1.2) {
+            const dSq = pos.distanceToSquared(ln.pos);
+            if (dSq < bestDSq) {
+              bestDSq = dSq;
+              restX = ln.pos.x - 0.34;
+              restZ = ln.pos.z + 0.26;
+            }
+          }
+        }
+      }
+      if (Math.hypot(pos.x - restX, pos.z - restZ) > 0.42) {
+        targetRef.current.set(restX, getTerrainHeight(restX, restZ), restZ);
+        clampCatGardenPos(targetRef.current);
         stateRef.current = 'walk';
         timerRef.current = 4.5;
       } else {

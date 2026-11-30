@@ -8,6 +8,7 @@ import { BALL_RADIUS, type ToyState } from './CatToys';
 import {
   consumeIntentEvents,
   pushIntentEvent,
+  wasEventConsumed,
   type SharedInputChannel,
 } from './InputIntents';
 
@@ -517,7 +518,7 @@ export function WindInteraction({
           0.95 + Math.min(1.2, Math.hypot(ballThrowVelRef.current.x, ballThrowVelRef.current.z) * 0.25),
           ballThrowVelRef.current.z
         );
-      } else if (downScreen.current.active && !paused) {
+      } else if (downScreen.current.active && !paused && !wasEventConsumed(e)) {
         const moved = Math.hypot(e.clientX - downScreen.current.x, e.clientY - downScreen.current.y);
         if (moved < 7 && raycastGround(e.clientX, e.clientY)) {
           const consumed = onGroundAction(scratchHit.x, getTerrainHeight(scratchHit.x, scratchHit.z), scratchHit.z);

@@ -20,7 +20,12 @@ import {
   MAX_PLANTED_POOL,
   PlantedLilies,
 } from './PlantedLilies';
-import type { SavedPlantedLily } from '../utils/storage';
+import {
+  Lanterns,
+  type LitLanternTarget,
+} from './Lanterns';
+import { MAX_LANTERN_POOL } from './gardenLayout';
+import type { SavedLantern, SavedPlantedLily } from '../utils/storage';
 import {
   Bee,
   Butterfly,
@@ -61,6 +66,9 @@ function SceneInner({
   plantedLilies,
   onPlantLilyAt,
   onTogglePlantedLily,
+  lanterns,
+  onPlaceLanternAt,
+  onToggleLanternLit,
   paused,
   reducedMotion,
   introPlaying,
@@ -90,6 +98,9 @@ function SceneInner({
   plantedLilies: SavedPlantedLily[];
   onPlantLilyAt: (x: number, z: number, maxAllowed: number) => boolean;
   onTogglePlantedLily: (id: string, nextOpen: boolean) => void;
+  lanterns: SavedLantern[];
+  onPlaceLanternAt: (x: number, z: number, maxAllowed: number) => boolean;
+  onToggleLanternLit: (id: string) => void;
   paused: boolean;
   reducedMotion: boolean;
   introPlaying: boolean;
@@ -158,6 +169,13 @@ function SceneInner({
       bloom: 0,
     }))
   );
+  const litLanternsRef = useRef<LitLanternTarget[]>(
+    Array.from({ length: MAX_LANTERN_POOL + 2 }, () => ({
+      active: false,
+      pos: new THREE.Vector3(),
+      glow: 0,
+    }))
+  );
   const toyStateRef = useRef(createInitialToyState());
   const knockedPropsRef = useRef(createKnockedPropsShared());
   const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
@@ -218,9 +236,13 @@ function SceneInner({
         }
         return true;
       }
+      if (toolMode === 'lanterns') {
+        onPlaceLanternAt(x, z, quality.maxLanterns);
+        return true;
+      }
       return false;
     },
-    [toolMode, onPlantLilyAt, quality.maxPlantedLilies]
+    [toolMode, onPlantLilyAt, onPlaceLanternAt, quality.maxPlantedLilies, quality.maxLanterns]
   );
 
   useFrame(() => {
@@ -344,6 +366,16 @@ function SceneInner({
         lightStateRef={lightStateRef}
       />
 
+      <Lanterns
+        wind={wind}
+        lightStateRef={lightStateRef}
+        lanterns={lanterns}
+        maxLanternLights={quality.maxLanternLights}
+        litLanternsRef={litLanternsRef}
+        paused={paused}
+        onToggleLanternLit={onToggleLanternLit}
+      />
+
       <KnockableProps
         sharedRef={knockedPropsRef}
         toyStateRef={toyStateRef}
@@ -368,6 +400,7 @@ function SceneInner({
         pointerRef={pointerRef}
         inputChannelRef={inputChannelRef}
         knockedPropsRef={knockedPropsRef}
+        litLanternsRef={litLanternsRef}
         butterflyPosRef={butterflyPosRef}
         beePosRef={beePosRef}
         lightStateRef={lightStateRef}
@@ -406,6 +439,7 @@ function SceneInner({
       <Fireflies
         lightStateRef={lightStateRef}
         inputChannelRef={inputChannelRef}
+        litLanternsRef={litLanternsRef}
         paused={paused}
       />
 
@@ -435,6 +469,9 @@ interface GardenSceneProps {
   plantedLilies: SavedPlantedLily[];
   onPlantLilyAt: (x: number, z: number, maxAllowed: number) => boolean;
   onTogglePlantedLily: (id: string, nextOpen: boolean) => void;
+  lanterns: SavedLantern[];
+  onPlaceLanternAt: (x: number, z: number, maxAllowed: number) => boolean;
+  onToggleLanternLit: (id: string) => void;
   paused: boolean;
   reducedMotion: boolean;
   introPlaying: boolean;
@@ -464,6 +501,9 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   plantedLilies,
   onPlantLilyAt,
   onTogglePlantedLily,
+  lanterns,
+  onPlaceLanternAt,
+  onToggleLanternLit,
   paused,
   reducedMotion,
   introPlaying,
@@ -551,6 +591,9 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
         plantedLilies={plantedLilies}
         onPlantLilyAt={onPlantLilyAt}
         onTogglePlantedLily={onTogglePlantedLily}
+        lanterns={lanterns}
+        onPlaceLanternAt={onPlaceLanternAt}
+        onToggleLanternLit={onToggleLanternLit}
         paused={paused}
         reducedMotion={reducedMotion}
         introPlaying={introPlaying}

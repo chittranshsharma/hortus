@@ -1,4 +1,4 @@
-import type { SavedPlantedLily } from '../utils/storage';
+import type { SavedLantern, SavedPlantedLily } from '../utils/storage';
 import { getTerrainHeight, isValidPlantSoilSpot } from './terrainHeight';
 
 export interface LilyPlacement {
@@ -71,4 +71,29 @@ export function canPlantAtSpot(
   planted: SavedPlantedLily[]
 ): boolean {
   return isValidPlantSoilSpot(x, z) && !isSpotTooClose(x, z, heroCoords, planted);
+}
+
+export const MAX_LANTERN_POOL = 8;
+
+export function createLanternSeed(x: number, z: number): SavedLantern {
+  return {
+    id: `ln-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    x,
+    z,
+    lit: true,
+  };
+}
+
+export function canPlaceLanternAt(
+  x: number,
+  z: number,
+  existing: SavedLantern[]
+): boolean {
+  if (x < -7.5 || x > 7.5 || z < -8.5 || z > 5.5) return false;
+  if (x > 2.4 && z < -3.6) return false; // Cottage body
+  if (Math.abs(z + 5.08) < 0.45 && Math.abs(x + 1.85) > 0.7) return false; // Stone wall
+  for (let i = 0; i < existing.length; i++) {
+    if (Math.hypot(x - existing[i].x, z - existing[i].z) < 0.42) return false;
+  }
+  return true;
 }

@@ -6,6 +6,7 @@ import { LILY_PLACEMENTS } from './Lilies';
 import { getTerrainHeight } from './terrainHeight';
 import type { InterpolatedLightState, PointerTelemetry } from './types';
 import type { SharedInputChannel } from './InputIntents';
+import type { LitLanternTarget } from './Lanterns';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
@@ -904,10 +905,12 @@ export function CanopyDrifters({ wind, paused }: { wind: WindSystem; paused: boo
 export function Fireflies({
   lightStateRef,
   inputChannelRef,
+  litLanternsRef,
   paused,
 }: {
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
   inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
+  litLanternsRef?: React.MutableRefObject<LitLanternTarget[]>;
   paused: boolean;
 }) {
   const count = 26;
@@ -943,15 +946,45 @@ export function Fireflies({
     elapsedRef.current += safeDt;
     const t = elapsedRef.current;
 
+    const lanternList = litLanternsRef?.current;
+
     for (let i = 0; i < data.length; i++) {
       const ff = data[i];
+      let nearLantern = false;
+
+      // Steer gently toward nearest lit lantern within 3.2m when illuminated
+      if (lanternList && lanternList.length > 0) {
+        let bestL: LitLanternTarget | null = null;
+        let bestDSq = 10.5;
+        for (let k = 0; k < lanternList.length; k++) {
+          const ln = lanternList[k];
+          if (!ln.active || ln.glow < 0.25) continue;
+          const dSq = ff.pos.distanceToSquared(ln.pos);
+          if (dSq < bestDSq) {
+            bestDSq = dSq;
+            bestL = ln;
+          }
+        }
+        if (bestL) {
+          nearLantern = bestDSq < 1.6;
+          const orbA = t * 1.3 + ff.phase;
+          const orbX = bestL.pos.x + Math.cos(orbA) * 0.42;
+          const orbY = bestL.pos.y + 0.14 + Math.sin(t * 2.0 + ff.phase) * 0.12;
+          const orbZ = bestL.pos.z + Math.sin(orbA) * 0.42;
+          ff.pos.x += (orbX - ff.pos.x) * safeDt * 0.9;
+          ff.pos.y += (orbY - ff.pos.y) * safeDt * 0.9;
+          ff.pos.z += (orbZ - ff.pos.z) * safeDt * 0.9;
+        }
+      }
+
       ff.pos.x += Math.sin(t * 0.4 + ff.phase) * 0.18 * safeDt;
       ff.pos.y += Math.cos(t * 0.5 + ff.phase * 1.3) * 0.12 * safeDt;
       ff.pos.z += Math.sin(t * 0.3 + ff.phase * 0.7) * 0.15 * safeDt;
 
       const blink = Math.pow(Math.max(0, Math.sin(t * ff.blinkSpeed + ff.phase)), 3);
+      const glowScale = nearLantern ? 1.35 : 1.0;
       dummy.position.copy(ff.pos);
-      dummy.scale.setScalar(blink * opacity * 0.022 + 0.002);
+      dummy.scale.setScalar((blink * opacity * 0.022 + 0.002) * glowScale);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
