@@ -8,6 +8,7 @@ import {
   getSoilBedWeight,
   getTerrainHeight,
 } from './terrainHeight';
+import { getLoadedTslLibrary, isWebGpuRenderer } from './renderer/RendererFactory';
 
 interface Props {
   wind: WindSystem;
@@ -82,8 +83,15 @@ function makeGrassMaterial(
   wind: WindSystem,
   uNightFactor: THREE.IUniform<number>,
   backlitBoost: number,
-  cacheKey: string
+  cacheKey: string,
+  useWebGpu: boolean
 ): THREE.MeshStandardMaterial {
+  if (useWebGpu) {
+    const tsl = getLoadedTslLibrary();
+    if (tsl) {
+      return tsl.createTslGrassMaterial('#ffffff', tex, wind, uNightFactor, backlitBoost);
+    }
+  }
   const m = new THREE.MeshStandardMaterial({
     map: tex,
     alphaTest: 0.4,
@@ -229,13 +237,15 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
     };
   }, [gl]);
 
+  const useWebGpu = isWebGpuRenderer(gl);
+
   const lawnMat = useMemo(
-    () => makeGrassMaterial(textures.lawn, wind, uNightFactor, 0.2, 'hortus-lawn-v3'),
-    [textures.lawn, wind, uNightFactor]
+    () => makeGrassMaterial(textures.lawn, wind, uNightFactor, 0.2, 'hortus-lawn-v3', useWebGpu),
+    [textures.lawn, wind, uNightFactor, useWebGpu]
   );
   const meadowMat = useMemo(
-    () => makeGrassMaterial(textures.meadow, wind, uNightFactor, 0.3, 'hortus-meadow-v3'),
-    [textures.meadow, wind, uNightFactor]
+    () => makeGrassMaterial(textures.meadow, wind, uNightFactor, 0.3, 'hortus-meadow-v3', useWebGpu),
+    [textures.meadow, wind, uNightFactor, useWebGpu]
   );
   const flowerMat = useMemo(
     () =>

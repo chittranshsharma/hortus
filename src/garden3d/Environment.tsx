@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import type { WindSystem } from './WindSystem';
 import { getTerrainHeight } from './terrainHeight';
+import { getLoadedTslLibrary, isWebGpuRenderer } from './renderer/RendererFactory';
 import type { InterpolatedLightState } from './types';
 
 const MODEL_PATHS = {
@@ -122,6 +123,17 @@ function TreeAndHedgeBackdrop({ wind }: { wind: WindSystem }) {
   );
 
   const makeFoliageMat = (emissiveStrength: number) => {
+    if (isWebGpuRenderer(gl)) {
+      const tsl = getLoadedTslLibrary();
+      if (tsl) {
+        return tsl.createTslFoliageMaterial(
+          treeTextures.twigMap,
+          treeTextures.twigNormal,
+          wind,
+          emissiveStrength
+        );
+      }
+    }
     const m = new THREE.MeshStandardMaterial({
       map: treeTextures.twigMap,
       normalMap: treeTextures.twigNormal,

@@ -1,6 +1,6 @@
-import React, { useRef } from 'react';
+import React, { Suspense, useRef } from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import {
   EffectComposer,
   Bloom,
@@ -11,8 +11,11 @@ import {
   HueSaturation,
 } from '@react-three/postprocessing';
 import { BlendFunction } from 'postprocessing';
+import { isWebGpuRenderer } from './renderer/RendererFactory';
 import type { InterpolatedLightState, QualityTier } from './types';
 import type { IntroPoseState } from './CinematicIntro';
+
+const LazyWebGpuPostProcessing = React.lazy(() => import('./webgpu/WebGpuPostProcessing'));
 
 interface Props {
   quality: QualityTier;
@@ -31,6 +34,7 @@ export function PostProcessing({
   introPoseRef,
   photoMode,
 }: Props) {
+  const { gl } = useThree();
   const bloomRef = useRef<{ intensity: number } | null>(null);
   const dofRef = useRef<{ bokehScale: number; target?: THREE.Vector3 } | null>(null);
   const hueRef = useRef<{ hue: number } | null>(null);
@@ -65,6 +69,18 @@ export function PostProcessing({
   });
 
   if (!quality.postProcessing) return null;
+
+  if (isWebGpuRenderer(gl)) {
+    return (
+      <Suspense fallback={null}>
+        <LazyWebGpuPostProcessing
+          lightStateRef={lightStateRef}
+          bloomEnabled={quality.bloom}
+          photoMode={photoMode}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <EffectComposer multisampling={0}>

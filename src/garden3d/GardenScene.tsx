@@ -52,11 +52,17 @@ import {
   createSharedInputChannel,
   type SharedInputChannel,
 } from './InputIntents';
+import {
+  createGardenRenderer,
+  getActiveRendererBackend,
+  isWebGpuRenderer,
+} from './renderer/RendererFactory';
 import type {
   DevStats,
   InterpolatedLightState,
   PointerTelemetry,
   QualityTier,
+  RendererBackend,
   ToolMode,
   ToyMode,
 } from './types';
@@ -267,10 +273,15 @@ function SceneInner({
   }, -1);
 
   useFrame(() => {
-    statsRef.current.calls = gl.info.render.calls;
-    statsRef.current.triangles = gl.info.render.triangles;
+    const rStats = gl.info.render as unknown as {
+      calls: number;
+      drawCalls?: number;
+      triangles: number;
+    };
+    statsRef.current.calls = rStats.drawCalls ?? rStats.calls;
+    statsRef.current.triangles = rStats.triangles;
     statsRef.current.tier = quality.label;
-    statsRef.current.renderer = 'webgl2';
+    statsRef.current.renderer = getActiveRendererBackend();
   }, 2);
 
   useFrame((_, dt) => {
@@ -580,9 +591,23 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   onExitAr,
 }) => {
   const [quality, setQuality] = useState<QualityTier>(() => detectQualityTier());
+  const [canvasKey, setCanvasKey] = useState<number>(0);
+  const [forceWebglFallback, setForceWebglFallback] = useState<boolean>(false);
   const wind = useMemo(() => new WindSystem(), []);
   const fallbackInputChannelRef = useRef<SharedInputChannel>(createSharedInputChannel());
   const inputChannelRef = externalInputChannelRef ?? fallbackInputChannelRef;
+
+  const handleBackendResolved = useCallback(
+    (backend: RendererBackend) => {
+      statsRef.current.renderer = backend;
+    },
+    [statsRef]
+  );
+
+  const handleWebGpuDeviceLost = useCallback(() => {
+    setForceWebglFallback(true);
+    setCanvasKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
     if (!onProgress) return;
@@ -620,23 +645,29 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
 
   return (
     <Canvas
+      key={canvasKey}
       shadows={{ type: quality.shadowType }}
-      gl={{
-        alpha: true,
-        antialias: quality.antialias,
-        toneMapping: THREE.AgXToneMapping,
-        toneMappingExposure: 0.88,
-        powerPreference: 'high-performance',
-      }}
+      gl={({ canvas }) =>
+        createGardenRenderer({
+          canvas: canvas as HTMLCanvasElement,
+          antialias: quality.antialias,
+          shadowType: quality.shadowType,
+          forceWebgl: forceWebglFallback,
+          onBackendResolved: handleBackendResolved,
+          onWebGpuDeviceLost: handleWebGpuDeviceLost,
+        })
+      }
       dpr={[1, quality.dpr]}
       camera={{ fov: 38, near: 0.1, far: 180 }}
       style={{ width: '100%', height: '100%' }}
       frameloop={paused ? 'never' : 'always'}
       onCreated={({ gl }) => {
-        gl.domElement.addEventListener('webglcontextlost', (e) => {
-          e.preventDefault();
-          onContextLost();
-        });
+        if (!isWebGpuRenderer(gl)) {
+          gl.domElement.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            onContextLost();
+          });
+        }
       }}
     >
       <SceneInner

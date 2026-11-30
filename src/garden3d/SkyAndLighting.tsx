@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { TimePresetId } from '../config';
+import { isWebGpuRenderer } from './renderer/RendererFactory';
 import type { InterpolatedLightState } from './types';
 
 interface Props {
@@ -162,11 +163,12 @@ export function SkyAndLighting({
     };
   }, [scene, fogObj]);
 
-  // Load real CC0 HDRI
+  // Load real CC0 HDRI (PMREM on WebGL2, native EquirectangularReflectionMapping on WebGPU)
   useEffect(() => {
     let disposed = false;
-    const pmrem = new THREE.PMREMGenerator(gl);
-    pmrem.compileEquirectangularShader();
+    const useWebGpu = isWebGpuRenderer(gl);
+    const pmrem = useWebGpu ? null : new THREE.PMREMGenerator(gl);
+    pmrem?.compileEquirectangularShader();
 
     const loader = new RGBELoader();
     loader.load(
@@ -176,19 +178,24 @@ export function SkyAndLighting({
           hdr.dispose();
           return;
         }
-        const envRT = pmrem.fromEquirectangular(hdr);
-        hdr.dispose();
-        pmrem.dispose();
-
-        if (envTexRef.current) envTexRef.current.dispose();
-        envTexRef.current = envRT.texture;
-        scene.environment = envRT.texture;
-        scene.background = envRT.texture;
+        if (pmrem) {
+          const envRT = pmrem.fromEquirectangular(hdr);
+          hdr.dispose();
+          pmrem.dispose();
+          if (envTexRef.current) envTexRef.current.dispose();
+          envTexRef.current = envRT.texture;
+        } else {
+          hdr.mapping = THREE.EquirectangularReflectionMapping;
+          if (envTexRef.current) envTexRef.current.dispose();
+          envTexRef.current = hdr;
+        }
+        scene.environment = envTexRef.current;
+        scene.background = envTexRef.current;
         scene.backgroundBlurriness = 0.055;
       },
       undefined,
       () => {
-        pmrem.dispose();
+        pmrem?.dispose();
       }
     );
 

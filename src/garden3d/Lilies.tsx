@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { WindSystem } from './WindSystem';
 import { getTerrainHeight } from './terrainHeight';
+import { getLoadedTslLibrary, isWebGpuRenderer } from './renderer/RendererFactory';
 import type { SharedInputChannel } from './InputIntents';
 import type { InterpolatedLightState, PointerTelemetry } from './types';
 
@@ -629,6 +630,20 @@ export function LilyGardenBed({
 
   const parts = useMemo<SharedLilyParts>(() => {
     const makePetalMat = (isInner: boolean) => {
+      if (isWebGpuRenderer(gl)) {
+        const tsl = getLoadedTslLibrary();
+        if (tsl) {
+          return tsl.createTslPetalMaterial(
+            isInner,
+            textures.albedo,
+            textures.normal,
+            textures.roughness,
+            timeUniform,
+            uNightFactor,
+            uHumGlow
+          );
+        }
+      }
       const m = new THREE.MeshPhysicalMaterial({
         map: textures.albedo,
         normalMap: textures.normal,

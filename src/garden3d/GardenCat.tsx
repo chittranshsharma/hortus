@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { getTerrainHeight } from './terrainHeight';
+import { getLoadedTslLibrary, isWebGpuRenderer } from './renderer/RendererFactory';
 import type { WindSystem } from './WindSystem';
 import type { InterpolatedLightState, PointerTelemetry } from './types';
 import type { ToyState } from './CatToys';
@@ -286,7 +287,18 @@ export function GardenCat({
   }, []);
 
   const mats = useMemo(() => {
+    const useWebGpu = isWebGpuRenderer(gl);
+    const tsl = useWebGpu ? getLoadedTslLibrary() : null;
     const addFurRim = (mat: THREE.MeshStandardMaterial, key: string) => {
+      if (useWebGpu && tsl) {
+        const hex = `#${mat.color.getHexString()}`;
+        return tsl.createTslCatFurMaterial(
+          hex,
+          mat.map ?? undefined,
+          mat.normalMap ?? undefined,
+          mat.roughness
+        );
+      }
       mat.customProgramCacheKey = () => key;
       mat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(

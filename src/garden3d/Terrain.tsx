@@ -7,6 +7,7 @@ import {
   getSoilBedWeight,
   getTerrainHeight,
 } from './terrainHeight';
+import { getLoadedTslLibrary, isWebGpuRenderer } from './renderer/RendererFactory';
 import type { InterpolatedLightState } from './types';
 
 interface TerrainProps {
@@ -80,6 +81,22 @@ export function Terrain({ wetnessRef, lightStateRef, plantHighlightRef }: Terrai
   }, [gl]);
 
   const mat = useMemo(() => {
+    if (isWebGpuRenderer(gl)) {
+      const tsl = getLoadedTslLibrary();
+      if (tsl) {
+        return tsl.createTslTerrainMaterial(
+          textures.grassDiff,
+          textures.grassNorm,
+          textures.grassRough,
+          textures.soilDiff,
+          textures.soilRough,
+          textures.gravelDiff,
+          wetnessUniform,
+          plantHighlightUniform
+        );
+      }
+    }
+
     const m = new THREE.MeshStandardMaterial({
       map: textures.grassDiff,
       normalMap: textures.grassNorm,
@@ -151,7 +168,7 @@ export function Terrain({ wetnessRef, lightStateRef, plantHighlightRef }: Terrai
     };
 
     return m;
-  }, [textures, wetnessUniform]);
+  }, [gl, textures, wetnessUniform, plantHighlightUniform]);
 
   useFrame(() => {
     wetnessUniform.value = Math.max(

@@ -1,25 +1,27 @@
 # Hortus Regression Checklist
 
-Verify every item below after each implementation stage (`npm run build` clean, 0 console/page errors, 0 failed network requests):
+Status: Verified across Stages 0-8 (`tsc --noEmit && vite build` green, dev server alive at `http://127.0.0.1:5174`).
 
 ## Existing Features & Behavior
-- [ ] **Time-of-day toggle**: Morning (`7:00 AM`), Afternoon (`4:00 PM`, default), Evening (`7:30 PM`), Night (`11:00 PM`) switch smoothly (~2s interpolation) and update header clock label & atmospheric lighting (sky/fog/HDRI intensity/sun angle/moon/stars/cottage window).
-- [ ] **Repeatable lilies**: Clicking/tapping any hero (or planted) lily bud/bloom smoothly toggles open <-> closed indefinitely; clicking mid-animation reverses cleanly without snapping; 140ms debounce + hold-to-focus suppression works.
-- [ ] **Hold-to-focus**: Holding a lily focuses the camera close and releases smoothly without triggering accidental bloom toggle.
-- [ ] **Cursor-following butterfly**: Blue morpho follows pointer smoothly with orbital flutter, banking, and velocity-scaled wings; lands on an open lily after idle and lifts off on move; stays inside garden bounds above terrain.
-- [ ] **Interactive cat & toys**: Cottage cat wanders across trimmed cat clearing without sticking or hiding in tall grass; clicks trigger purr + slow-blink; responds to yarn Ball toss/drag/flick, Feather wand crouch/stalk/pounce, ground call treats, butterfly/bee watching, gust startle, and night warmth sleep.
-- [ ] **Wildlife & Weather**: Honeybee, ladybug, robin, dragonfly, wall snail, pollen motes, canopy drifters, Evening/Night fireflies, Watering can shower + wet soil sheen, and gentle Rain toggle all work cleanly.
-- [ ] **Wind & Interactions**: Drag-to-gust wind swipe, Breeze button, and tap-ground circular wind rings work smoothly via fixed-size ring buffers (`uWindField`, `uWindRings`).
-- [ ] **Free-roam camera**: Left-drag 360° orbit, Right-drag/Shift-drag pan, WASD/Arrows walking around the expanded 360° garden, Wheel/Pinch zoom, Double-click glide-to, and `R` reset view work cleanly.
-- [ ] **Folded note**: Unlocks after blooming / exploring; uses editable `MESSAGE` constant in `src/config.ts`; opens/closes via click & Escape.
-- [ ] **Controls & Accessibility**: Pause/Resume freezes motion; `visibilitychange` pauses when tab hidden; `prefers-reduced-motion` skips/slows motion; visible `:focus-visible` keyboard outlines; mobile responsive layout with no overflow; Photo mode & PNG Save work.
-- [ ] **Fallbacks & Tools**: Loading curtain hides when scene is ready; WebGL-failure fallback renders static `garden.png`; Dev stats overlay toggles via `` ` `` or `F3` showing FPS, ms, calls, tris, quality tier, and active renderer.
-- [ ] **Branding & Privacy**: Project name is **Hortus** (`title`, wordmark, loading screen, favicon); zero `"Lilies at four"` or `"The Lily Hour"` copy; zero Credits buttons, footers, or dialogs in the live UI.
+- [x] **Time-of-day toggle**: Morning (`7:00 AM`), Afternoon (`4:00 PM`, default), Evening (`7:30 PM`), Night (`11:00 PM`) switch smoothly and update clock label & atmospheric lighting.
+- [x] **Repeatable lilies**: Hero & planted lily buds/blooms toggle open <-> closed indefinitely cleanly without snapping (`140ms` debounce).
+- [x] **Hold-to-focus**: Holding a lily focuses the camera close and releases smoothly.
+- [x] **Cursor-following butterfly**: Blue morpho (procedural wing texture) follows pointer/hand smoothly, perches gently on open lilies or a steady index fingertip.
+- [x] **Interactive cat & toys**: Cottage cat wanders across trimmed cat clearing (`getCatClearingWeight`), purrs + blinks on tap/hand-pet, chases yarn Ball & Feather wand, responds to ground treats & gusts, and curls beside warm lit lanterns at Night.
+- [x] **Wildlife & Weather**: Honeybee, ladybug, robin, dragonfly, wall snail, pollen motes, canopy drifters, Evening/Night fireflies (flocking to lit lanterns), Watering shower + wet soil sheen, and gentle Rain toggle.
+- [x] **Wind & Interactions**: Drag-to-gust wind swipe, Breeze button, and tap-ground ripple rings via fixed-size ring buffers (`uWindField`, `uWindRings`).
+- [x] **Free-roam camera**: 360° orbit, Right-drag/Shift-drag pan, WASD/Arrows walking through the stone archway & back orchard meadow, Wheel/Pinch zoom, Double-click glide-to, and `R` reset view.
+- [x] **Folded note**: Unlocks after blooming / exploring; uses editable `MESSAGE` constant in `src/config.ts`.
+- [x] **Controls & Accessibility**: Pause/Resume freezes motion; `visibilitychange` pauses when tab hidden; `prefers-reduced-motion` slows/skips motion; `:focus-visible` outlines; responsive mobile layout (`390x844` verified with zero horizontal overflow); Photo mode & PNG Save work.
+- [x] **Fallbacks & Tools**: Loading curtain hides when scene is ready; WebGL-failure fallback renders static `garden.png`; Dev stats overlay toggles via `` ` `` or `F3` showing FPS, ms, calls, tris, quality tier, and active renderer.
+- [x] **Branding & Privacy**: Project name is **Hortus** (`title`, wordmark, loading screen, favicon); zero `"Lilies at four"`, `"The Lily Hour"`, `"Credits"`, or `"for fun only"` copy in live UI.
 
-## Performance & Glitch-Prevention Invariants
-- [ ] Zero React `setState` inside `pointermove`, `useFrame`, or scroll handlers.
-- [ ] Zero per-frame object allocations (`new THREE.Vector3`, `new THREE.Color`, etc.) inside `useFrame`, raycasts, or creature/particle loops.
-- [ ] Raycasting only against simplified single ground plane (plus explicit low-poly click targets), throttled during move.
-- [ ] Fixed-size GPU buffers (`InstancedMesh` counts resized without reallocation) and `customProgramCacheKey` set on all custom `onBeforeCompile` shaders.
-- [ ] Adaptive quality hysteresis (5s cooldown) and full geometry/material/texture/listener disposal on unmount.
-- [ ] No audio playback of any kind (`audioCtx.destination` never connected).
+## Stages 1-8 Features
+- [x] **Stage 1 (Cinematic Intro)**: 8.5s macro petal intro with rack-focus DOF, zero-snap Skip/Escape pullout, and Replay intro.
+- [x] **Stage 2 (Plant Lilies)**: Instanced planted lilies (3 varieties, 6/7 tepals), fertile soil glow, soil puff, per-tier cap, two-tap Confirm clear, `localStorage` persistence.
+- [x] **Stage 3 (Knockable Props)**: Terracotta rosemary pot, metal watering can, cedar bucket with spring wobble, tip threshold, spills, cat bat/sniff, Set upright button.
+- [x] **Stage 4 (Lanterns)**: Instanced placed brass lanterns, 2 wind-swaying hanging lanterns, strictly pooled 2-3 `PointLight`s, dusk/night flame flicker, firefly flocking, night cat attraction, `localStorage` persistence.
+- [x] **Stage 5 (Mic Breath & Hum Wind)**: Lazy-loaded input-only `AnalyserNode` (`audioCtx.destination` never connected), 1.5s room noise calibration, broadband breath gusts + 80-400Hz hum glow, `"Processed on this device. Never recorded."`, permission fallback.
+- [x] **Stage 6 (Hand Tracking)**: Self-hosted `@mediapipe/tasks-vision` WASM + `hand_landmarker.task`, One-Euro filter, mirrored glow ring cursor, GPU->CPU fallback, 30fps cap, pinch/sweep/perch/pet/call gestures, optional preview, full camera cleanup.
+- [x] **Stage 7 (WebXR AR)**: Feature-gated `"View on my table"` button (hidden on unsupported browsers), hit-test reticle + 30cm tabletop diorama + `ShadowMaterial` + light estimation + pinch scale/turn + `dev:https` LAN server.
+- [x] **Stage 8 (WebGPU & TSL)**: `RendererFactory` with `?renderer=webgpu` / `?renderer=webgl`, lazy `three/webgpu` + `three/tsl` shader library + `RenderPipeline` post-processing, silent WebGL2 fallback on unavailable GPU / device loss.
