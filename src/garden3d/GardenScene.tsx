@@ -13,6 +13,11 @@ import { GardenEnvironment } from './Environment';
 import { GardenCat } from './GardenCat';
 import { CatToys, createInitialToyState } from './CatToys';
 import {
+  MAX_PLANTED_POOL,
+  PlantedLilies,
+} from './PlantedLilies';
+import type { SavedPlantedLily } from '../utils/storage';
+import {
   Bee,
   Butterfly,
   CanopyDrifters,
@@ -40,13 +45,18 @@ import type {
   InterpolatedLightState,
   PointerTelemetry,
   QualityTier,
+  ToolMode,
   ToyMode,
 } from './types';
 
 function SceneInner({
   wind,
   preset,
+  toolMode,
   toyMode,
+  plantedLilies,
+  onPlantLilyAt,
+  onTogglePlantedLily,
   paused,
   reducedMotion,
   introPlaying,
@@ -69,7 +79,11 @@ function SceneInner({
 }: {
   wind: WindSystem;
   preset: TimePresetId;
+  toolMode: ToolMode;
   toyMode: ToyMode;
+  plantedLilies: SavedPlantedLily[];
+  onPlantLilyAt: (x: number, z: number, maxAllowed: number) => boolean;
+  onTogglePlantedLily: (id: string, nextOpen: boolean) => void;
   paused: boolean;
   reducedMotion: boolean;
   introPlaying: boolean;
@@ -126,6 +140,16 @@ function SceneInner({
   const introActiveRef = useRef(introPlaying);
   const introPoseRef = useRef(createInitialIntroPose());
   const wetnessRef = useRef(0);
+  const plantHighlightRef = useRef(toolMode === 'plant' ? 1 : 0);
+  plantHighlightRef.current = toolMode === 'plant' ? 1 : 0;
+  const puffSignalRef = useRef({ pending: false, x: 0, z: 0 });
+  const plantedHeadsRef = useRef<Array<{ active: boolean; pos: THREE.Vector3; bloom: number }>>(
+    Array.from({ length: MAX_PLANTED_POOL }, () => ({
+      active: false,
+      pos: new THREE.Vector3(),
+      bloom: 0,
+    }))
+  );
   const toyStateRef = useRef(createInitialToyState());
   const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
 
@@ -174,7 +198,21 @@ function SceneInner({
     holdTargetRef.current = target;
   }, []);
 
-  const handleGroundAction = useCallback(() => false, []);
+  const handleGroundAction = useCallback(
+    (x: number, _y: number, z: number) => {
+      if (toolMode === 'plant') {
+        const plantedOk = onPlantLilyAt(x, z, quality.maxPlantedLilies);
+        if (plantedOk) {
+          puffSignalRef.current.x = x;
+          puffSignalRef.current.z = z;
+          puffSignalRef.current.pending = true;
+        }
+        return true;
+      }
+      return false;
+    },
+    [toolMode, onPlantLilyAt, quality.maxPlantedLilies]
+  );
 
   useFrame(() => {
     gl.info.reset();
@@ -261,7 +299,11 @@ function SceneInner({
         cloudDrift={!reducedMotion}
       />
 
-      <Terrain wetnessRef={wetnessRef} lightStateRef={lightStateRef} />
+      <Terrain
+        wetnessRef={wetnessRef}
+        lightStateRef={lightStateRef}
+        plantHighlightRef={plantHighlightRef}
+      />
       <Grass wind={wind} grassScale={quality.grassScale} uNightFactor={uNightFactor} />
 
       <LilyGardenBed
@@ -274,6 +316,18 @@ function SceneInner({
         onAnyBloom={onLilyBloom}
         onHoldFocus={handleHoldFocus}
         paused={paused}
+      />
+
+      <PlantedLilies
+        wind={wind}
+        uNightFactor={uNightFactor}
+        lightStateRef={lightStateRef}
+        savedLilies={plantedLilies}
+        puffSignalRef={puffSignalRef}
+        plantedHeadsRef={plantedHeadsRef}
+        paused={paused}
+        onToggleOpen={onTogglePlantedLily}
+        onBloomUnlock={onLilyBloom}
       />
 
       <GardenEnvironment
@@ -308,6 +362,7 @@ function SceneInner({
         inputChannelRef={inputChannelRef}
         lilyPositions={lilyWorldPositions}
         bloomValuesRef={bloomValuesRef}
+        plantedHeadsRef={plantedHeadsRef}
         butterflyPosRef={butterflyPosRef}
         paused={paused}
       />
@@ -355,7 +410,11 @@ function SceneInner({
 
 interface GardenSceneProps {
   preset: TimePresetId;
+  toolMode: ToolMode;
   toyMode: ToyMode;
+  plantedLilies: SavedPlantedLily[];
+  onPlantLilyAt: (x: number, z: number, maxAllowed: number) => boolean;
+  onTogglePlantedLily: (id: string, nextOpen: boolean) => void;
   paused: boolean;
   reducedMotion: boolean;
   introPlaying: boolean;
@@ -378,7 +437,11 @@ interface GardenSceneProps {
 
 export const GardenScene: React.FC<GardenSceneProps> = ({
   preset,
+  toolMode,
   toyMode,
+  plantedLilies,
+  onPlantLilyAt,
+  onTogglePlantedLily,
   paused,
   reducedMotion,
   introPlaying,
@@ -459,7 +522,11 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
       <SceneInner
         wind={wind}
         preset={preset}
+        toolMode={toolMode}
         toyMode={toyMode}
+        plantedLilies={plantedLilies}
+        onPlantLilyAt={onPlantLilyAt}
+        onTogglePlantedLily={onTogglePlantedLily}
         paused={paused}
         reducedMotion={reducedMotion}
         introPlaying={introPlaying}

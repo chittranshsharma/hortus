@@ -131,8 +131,8 @@ export function Terrain({ wetnessRef, lightStateRef, plantHighlightRef }: Terrai
           blended = mix(blended, blended * vec3(0.76, 0.88, 0.62), wMoss * 0.48 * (1.0 - wPath));
 
           // Soft fertile soil highlight when Plant tool is active
-          float validSoilGlow = smoothstep(0.26, 0.58, wSoil) * (1.0 - smoothstep(0.18, 0.35, wPath));
-          blended += vec3(0.14, 0.24, 0.08) * validSoilGlow * uPlantHighlight;
+          float validSoilGlow = smoothstep(0.16, 0.45, wSoil) * (1.0 - smoothstep(0.18, 0.35, wPath));
+          blended += vec3(0.18, 0.32, 0.1) * validSoilGlow * uPlantHighlight;
 
           diffuseColor.rgb *= blended;
           `

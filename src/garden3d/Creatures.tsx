@@ -134,6 +134,7 @@ interface ButterflyProps {
   inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   lilyPositions: THREE.Vector3[];
   bloomValuesRef: React.MutableRefObject<number[]>;
+  plantedHeadsRef?: React.MutableRefObject<Array<{ active: boolean; pos: THREE.Vector3; bloom: number }>>;
   butterflyPosRef: React.MutableRefObject<THREE.Vector3>;
   paused: boolean;
 }
@@ -144,6 +145,7 @@ export function Butterfly({
   inputChannelRef,
   lilyPositions,
   bloomValuesRef,
+  plantedHeadsRef,
   butterflyPosRef,
   paused,
 }: ButterflyProps) {
@@ -243,8 +245,8 @@ export function Butterfly({
         flapSpeedRef.current = lerp(flapSpeedRef.current, 9.0, safeDt * 3);
       }
     } else if (pointerIdle && lilyPositions.length > 0) {
-      // Find a currently open lily (prefer closest open bloom)
-      let bestIdx = -1;
+      // Find closest currently open hero OR planted lily
+      let bestPos = lilyPositions[0];
       let bestDistSq = 9999;
       for (let i = 0; i < lilyPositions.length; i++) {
         const b = bloomValuesRef.current[i] ?? 0;
@@ -252,18 +254,25 @@ export function Butterfly({
           const dSq = pos.distanceToSquared(lilyPositions[i]);
           if (dSq < bestDistSq) {
             bestDistSq = dSq;
-            bestIdx = i;
+            bestPos = lilyPositions[i];
           }
         }
       }
-      if (bestIdx >= 0) {
-        perchLilyIdxRef.current = bestIdx;
-      } else {
-        perchLilyIdxRef.current = 0;
+      const pHeads = plantedHeadsRef?.current;
+      if (pHeads) {
+        for (let i = 0; i < pHeads.length; i++) {
+          const ph = pHeads[i];
+          if (ph.active && ph.bloom >= 0.68) {
+            const dSq = pos.distanceToSquared(ph.pos);
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              bestPos = ph.pos;
+            }
+          }
+        }
       }
 
-      const perchBase = lilyPositions[perchLilyIdxRef.current];
-      scratchTarget.set(perchBase.x, perchBase.y + 0.16, perchBase.z);
+      scratchTarget.set(bestPos.x, bestPos.y + 0.16, bestPos.z);
       scratchDelta.subVectors(scratchTarget, pos);
       const dist = scratchDelta.length();
 

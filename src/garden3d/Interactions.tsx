@@ -115,17 +115,14 @@ export function CameraController({
     if (introPoseRef.current.handOffReady) {
       introPoseRef.current.handOffReady = false;
       currentTarget.current.copy(introPoseRef.current.target);
-      roamGoal.current.copy(introPoseRef.current.target);
       scratchDelta.subVectors(introPoseRef.current.pos, currentTarget.current);
       spherical.current.setFromVector3(scratchDelta);
+      // Set home composition as smooth glide target so mid-intro Skip pulls out gracefully with zero snap
+      roamGoal.current.copy(homeTarget);
+      heightOffsetRef.current = 0.76;
       velSph.current.theta = 0;
       velSph.current.phi = 0;
       velSph.current.r = 0;
-      heightOffsetRef.current = THREE.MathUtils.clamp(
-        roamGoal.current.y - getTerrainHeight(roamGoal.current.x, roamGoal.current.z),
-        0.25,
-        2.6
-      );
     }
 
     const holdTarget = holdTargetRef.current;
@@ -173,9 +170,16 @@ export function CameraController({
 
       currentTarget.current.lerp(roamGoal.current, THREE.MathUtils.clamp(safeDt * 6.5, 0, 1));
 
-      spherical.current.theta += velSph.current.theta * safeDt;
-      spherical.current.phi += velSph.current.phi * safeDt;
-      spherical.current.radius += velSph.current.r * safeDt;
+      // If skipped from close macro (< 2.0m), smoothly expand radius back to full garden view
+      if (spherical.current.radius < restRadius - 0.15 && !drag.current.active && keys.size === 0) {
+        spherical.current.radius = THREE.MathUtils.lerp(spherical.current.radius, restRadius, safeDt * 4.5);
+        spherical.current.phi = THREE.MathUtils.lerp(spherical.current.phi, Math.PI * 0.452, safeDt * 4.5);
+        spherical.current.theta = THREE.MathUtils.lerp(spherical.current.theta, -0.22, safeDt * 4.5);
+      } else {
+        spherical.current.theta += velSph.current.theta * safeDt;
+        spherical.current.phi += velSph.current.phi * safeDt;
+        spherical.current.radius += velSph.current.r * safeDt;
+      }
 
       // Full 360-degree azimuth unlocked so player can freely inspect every side
       spherical.current.phi = THREE.MathUtils.clamp(spherical.current.phi, Math.PI * 0.14, Math.PI * 0.482);
@@ -343,7 +347,6 @@ export function WindInteraction({
   const { camera, gl } = useThree();
 
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
-  const groundPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.05), []);
   const scratchNdc = useMemo(() => new THREE.Vector2(), []);
   const scratchHit = useMemo(() => new THREE.Vector3(), []);
   const lastWorldPt = useMemo(() => new THREE.Vector3(), []);
@@ -381,8 +384,19 @@ export function WindInteraction({
         -((cy - rect.top) / rect.height) * 2 + 1
       );
       raycaster.setFromCamera(scratchNdc, camera);
-      const hit = raycaster.ray.intersectPlane(groundPlane, scratchHit);
-      return hit !== null;
+      const dirY = raycaster.ray.direction.y;
+      if (Math.abs(dirY) < 0.02) return false;
+      // Analytical 3-step terrain height intersection (millimeter accurate with zero mesh raycast cost)
+      let t = (0.12 - raycaster.ray.origin.y) / dirY;
+      if (t <= 0) return false;
+      for (let step = 0; step < 3; step++) {
+        scratchHit.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, t);
+        const h = getTerrainHeight(scratchHit.x, scratchHit.z);
+        t = (h - raycaster.ray.origin.y) / dirY;
+      }
+      if (t <= 0) return false;
+      scratchHit.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, t);
+      return true;
     };
 
     const onDown = (e: PointerEvent) => {
@@ -563,7 +577,6 @@ export function WindInteraction({
     inputChannelRef,
     toyStateRef,
     raycaster,
-    groundPlane,
     scratchNdc,
     scratchHit,
     lastWorldPt,

@@ -6,6 +6,7 @@ interface GardenOverlayProps {
   preset: TimePresetId;
   toolMode: ToolMode;
   toyMode: ToyMode;
+  plantedCount: number;
   paused: boolean;
   rainEnabled: boolean;
   photoMode: boolean;
@@ -18,7 +19,9 @@ interface GardenOverlayProps {
   noteOpen: boolean;
   ready: boolean;
   onPresetChange: (nextPreset: TimePresetId) => void;
+  onToggleTool: (nextTool: ToolMode) => void;
   onToggleToy: (nextToy: ToyMode) => void;
+  onClearPlanted: () => void;
   onTogglePause: () => void;
   onSendBreeze: () => void;
   onWaterGarden: () => void;
@@ -34,7 +37,9 @@ interface GardenOverlayProps {
 export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
   function GardenOverlay({
     preset,
+    toolMode,
     toyMode,
+    plantedCount,
     paused,
     rainEnabled,
     photoMode,
@@ -47,7 +52,9 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     noteOpen,
     ready,
     onPresetChange,
+    onToggleTool,
     onToggleToy,
+    onClearPlanted,
     onTogglePause,
     onSendBreeze,
     onWaterGarden,
@@ -59,6 +66,12 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onReplayIntro,
     onOpenNote,
   }) {
+    const [confirmClearPlanted, setConfirmClearPlanted] = React.useState(false);
+
+    React.useEffect(() => {
+      if (toolMode !== 'plant' || plantedCount === 0) setConfirmClearPlanted(false);
+    }, [toolMode, plantedCount]);
+
     const activePreset = TIME_PRESETS.find((p) => p.id === preset) ?? TIME_PRESETS[1];
     const showChrome = !introPlaying || introUiRevealed;
 
@@ -127,6 +140,32 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
         ) : showChrome ? (
           <footer className="ui-footer">
             <div className="dock-group" role="group" aria-label="Garden tools">
+              <button
+                type="button"
+                className={`ctrl-btn${toolMode === 'plant' ? ' is-active' : ''}`}
+                onClick={() => onToggleTool(toolMode === 'plant' ? 'none' : 'plant')}
+                aria-pressed={toolMode === 'plant'}
+                aria-label={toolMode === 'plant' ? 'Exit Plant lilies tool' : 'Activate Plant lilies tool'}
+              >
+                Plant
+              </button>
+              {toolMode === 'plant' && plantedCount > 0 && (
+                <button
+                  type="button"
+                  className={`ctrl-btn${confirmClearPlanted ? ' is-active' : ''}`}
+                  onClick={() => {
+                    if (!confirmClearPlanted) {
+                      setConfirmClearPlanted(true);
+                    } else {
+                      setConfirmClearPlanted(false);
+                      onClearPlanted();
+                    }
+                  }}
+                  aria-label={confirmClearPlanted ? 'Confirm clearing all planted lilies' : 'Clear planted lilies'}
+                >
+                  {confirmClearPlanted ? 'Confirm clear?' : `Clear planted (${plantedCount})`}
+                </button>
+              )}
               <button
                 type="button"
                 className="ctrl-btn"

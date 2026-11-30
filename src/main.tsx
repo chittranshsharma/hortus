@@ -1,8 +1,13 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MESSAGE, SITE_NAME, type TimePresetId } from './config';
-import type { DevStats, ToyMode } from './garden3d/types';
-import { loadHortusState, saveHortusState } from './utils/storage';
+import type { DevStats, ToolMode, ToyMode } from './garden3d/types';
+import {
+  loadHortusState,
+  saveHortusState,
+  type SavedPlantedLily,
+} from './utils/storage';
+import { LILY_PLACEMENTS, canPlantAtSpot, createPlantedSeed } from './garden3d/gardenLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FallbackGarden } from './components/FallbackGarden';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -33,7 +38,11 @@ const App: React.FC = () => {
   const [loadProgress, setLoadProgress] = useState<number>(0.08);
   const [paused, setPaused] = useState<boolean>(false);
   const [preset, setPreset] = useState<TimePresetId>(initialSavedRef.current.preset);
+  const [toolMode, setToolMode] = useState<ToolMode>('none');
   const [toyMode, setToyMode] = useState<ToyMode>('none');
+  const [plantedLilies, setPlantedLilies] = useState<SavedPlantedLily[]>(
+    initialSavedRef.current.plantedLilies
+  );
   const [wateringPulse, setWateringPulse] = useState<number>(0);
   const [rainEnabled, setRainEnabled] = useState<boolean>(false);
   const [photoMode, setPhotoMode] = useState<boolean>(false);
@@ -68,8 +77,8 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const curr = loadHortusState();
-    saveHortusState({ ...curr, preset });
-  }, [preset]);
+    saveHortusState({ ...curr, preset, plantedLilies });
+  }, [preset, plantedLilies]);
 
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
@@ -208,14 +217,61 @@ const App: React.FC = () => {
   const handleToggleToy = useCallback(
     (nextToy: ToyMode) => {
       setToyMode(nextToy);
+      if (nextToy !== 'none') {
+        setToolMode(nextToy);
+      } else if (toolMode === 'ball' || toolMode === 'feather') {
+        setToolMode('none');
+      }
       if (nextToy === 'ball') {
         handleDiscover('Yarn ball tossed into the grass — drag or tap it for the cat.');
       } else if (nextToy === 'feather') {
         handleDiscover('Feather wand ready — wave your cursor near the cat.');
       }
     },
+    [handleDiscover, toolMode]
+  );
+
+  const handleToggleTool = useCallback(
+    (nextTool: ToolMode) => {
+      setToolMode(nextTool);
+      if (nextTool === 'plant') {
+        setToyMode('none');
+        handleDiscover('Tap highlighted dark loam soil in any garden bed to plant a lily bulb.');
+      }
+    },
     [handleDiscover]
   );
+
+  const plantedRef = useRef(plantedLilies);
+  plantedRef.current = plantedLilies;
+
+  const handlePlantLilyAt = useCallback(
+    (x: number, z: number, maxAllowed: number): boolean => {
+      const current = plantedRef.current;
+      if (current.length >= maxAllowed) {
+        handleDiscover(`The garden beds hold ${maxAllowed} planted lilies cleanly at this quality tier.`);
+        return false;
+      }
+      if (!canPlantAtSpot(x, z, LILY_PLACEMENTS, current)) {
+        handleDiscover('Choose open dark soil in the flower beds away from paths and other lilies.');
+        return false;
+      }
+      const nextLily = createPlantedSeed(x, z);
+      setPlantedLilies((prev) => [...prev, nextLily]);
+      handleDiscover('Bulb nestled into warm soil — watch it sprout and unfurl.');
+      return true;
+    },
+    [handleDiscover]
+  );
+
+  const handleTogglePlantedLily = useCallback((id: string, nextOpen: boolean) => {
+    setPlantedLilies((prev) => prev.map((l) => (l.id === id ? { ...l, open: nextOpen } : l)));
+  }, []);
+
+  const handleClearPlanted = useCallback(() => {
+    setPlantedLilies([]);
+    handleDiscover('Planted lilies cleared cleanly from the beds.');
+  }, [handleDiscover]);
 
   const handleTogglePhotoMode = useCallback(() => {
     setPhotoMode((p) => !p);
@@ -279,7 +335,11 @@ const App: React.FC = () => {
           <Suspense fallback={null}>
             <LazyGardenScene
               preset={preset}
+              toolMode={toolMode}
               toyMode={toyMode}
+              plantedLilies={plantedLilies}
+              onPlantLilyAt={handlePlantLilyAt}
+              onTogglePlantedLily={handleTogglePlantedLily}
               paused={paused || reduced}
               reducedMotion={reduced}
               introPlaying={introPlaying}
@@ -311,8 +371,9 @@ const App: React.FC = () => {
 
       <GardenOverlay
         preset={preset}
-        toolMode={toyMode}
+        toolMode={toolMode}
         toyMode={toyMode}
+        plantedCount={plantedLilies.length}
         paused={paused}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
@@ -325,7 +386,9 @@ const App: React.FC = () => {
         noteOpen={noteOpen}
         ready={!loading}
         onPresetChange={setPreset}
+        onToggleTool={handleToggleTool}
         onToggleToy={handleToggleToy}
+        onClearPlanted={handleClearPlanted}
         onTogglePause={handleTogglePause}
         onSendBreeze={handleSendBreeze}
         onWaterGarden={handleWaterGarden}

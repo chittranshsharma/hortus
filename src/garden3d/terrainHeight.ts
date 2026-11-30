@@ -62,11 +62,11 @@ export function getMossWeight(x: number, z: number): number {
 /** True when coordinates sit on fertile soil bed away from paths, structures, and benches */
 export function isValidPlantSoilSpot(x: number, z: number): boolean {
   if (x < -4.2 || x > 3.2 || z < -4.65 || z > 2.4) return false;
-  if (getGravelPathWeight(x, z) > 0.25) return false;
+  if (getGravelPathWeight(x, z) > 0.28) return false;
   // Clear of bench (-1.65, -0.45) and cottage footprint (x > 2.4, z < -3.6)
   if (x > 2.35 && z < -3.5) return false;
   if (x < -1.0 && x > -2.3 && z < 0.2 && z > -1.2) return false;
   // Wall line clearance
   if (Math.abs(z + 5.05) < 0.45) return false;
-  return getSoilBedWeight(x, z) > 0.28;
+  return getSoilBedWeight(x, z) > 0.18;
 }
