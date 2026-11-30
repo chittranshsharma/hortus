@@ -30,19 +30,21 @@ export function Terrain({ wetnessRef, lightStateRef, plantHighlightRef }: Terrai
   const { gl } = useThree();
 
   const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(68, 68, 210, 210);
+    // Tight 24x24m garden sanctuary plot with higher vertex density near flowers and zero wasted outer flats
+    const g = new THREE.PlaneGeometry(24, 24, 112, 112);
     g.rotateX(-Math.PI / 2);
     const pos = g.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
-      const z = pos.getZ(i);
+      const z = pos.getZ(i) - 1.5;
+      pos.setZ(i, z);
       pos.setY(i, getTerrainHeight(x, z));
 
       const soil = getSoilBedWeight(x, z);
       const path = getGravelPathWeight(x, z) * (1 - soil * 0.8);
-      const moss = getMossWeight(x, z);
+      const moss = Math.min(1, getMossWeight(x, z) + Math.max(0, (Math.hypot(x, z + 1.5) - 6.2) * 0.18));
       colors[i * 3] = soil;
       colors[i * 3 + 1] = path;
       colors[i * 3 + 2] = moss;
@@ -71,12 +73,12 @@ export function Terrain({ wetnessRef, lightStateRef, plantHighlightRef }: Terrai
     };
 
     return {
-      grassDiff: prep('/assets/textures/leafy_grass/diffuse.jpg', 18, true),
-      grassNorm: prep('/assets/textures/leafy_grass/normal.jpg', 18, false),
-      grassRough: prep('/assets/textures/leafy_grass/roughness.jpg', 18, false),
-      soilDiff: prep('/assets/textures/brown_mud_leaves_01/diffuse.jpg', 18, true),
-      soilRough: prep('/assets/textures/brown_mud_leaves_01/roughness.jpg', 18, false),
-      gravelDiff: prep('/assets/textures/sandy_gravel_02/diffuse.jpg', 18, true),
+      grassDiff: prep('/assets/textures/leafy_grass/diffuse.jpg', 9, true),
+      grassNorm: prep('/assets/textures/leafy_grass/normal.jpg', 9, false),
+      grassRough: prep('/assets/textures/leafy_grass/roughness.jpg', 9, false),
+      soilDiff: prep('/assets/textures/brown_mud_leaves_01/diffuse.jpg', 9, true),
+      soilRough: prep('/assets/textures/brown_mud_leaves_01/roughness.jpg', 9, false),
+      gravelDiff: prep('/assets/textures/sandy_gravel_02/diffuse.jpg', 9, true),
     };
   }, [gl]);
 

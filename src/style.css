@@ -318,68 +318,40 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   text-underline-offset: 2px;
 }
 
-/* Folded note */
-.folded-note {
-  right: 12%;
-  bottom: 22%;
-  z-index: 12;
-  font-size: 22px;
-  border: 1px solid #c8a870;
-  background: rgba(248, 236, 196, 0.92);
-  color: #3a2910;
-  border-radius: 50%;
-  width: 48px; height: 48px;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 2px 8px 22px rgba(14, 24, 10, 0.55);
-  transform: rotate(-8deg);
-  transition: transform 0.2s;
-  animation: gentleFloat 3s ease-in-out infinite;
-  pointer-events: auto;
-}
-.folded-note:hover,
-.folded-note:focus-visible {
-  animation-play-state: paused;
-  transform: rotate(-3deg) scale(1.08);
-}
-@keyframes gentleFloat {
-  0%, 100% { transform: rotate(-8deg) translateY(0); }
-  50% { transform: rotate(-8deg) translateY(-4px); }
-}
-
-/* Letter & Credits modals */
-.letter-overlay {
+/* Mobile Virtual Joystick */
+.mobile-joystick {
   position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: rgba(10, 20, 8, 0.62);
+  left: 16px;
+  bottom: 185px;
+  z-index: 24;
+  width: 88px;
+  height: 88px;
+  touch-action: none;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mobile-joystick-ring {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: rgba(16, 26, 12, 0.56);
+  border: 1px solid rgba(255, 248, 224, 0.28);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
-  backdrop-filter: blur(5px);
-  pointer-events: auto;
-  padding: 20px;
+  box-shadow: 0 8px 24px rgba(8, 14, 6, 0.38);
 }
-.letter-card {
-  position: relative;
-  background: #fbecd0;
-  color: #3a2814;
-  width: min(420px, calc(100vw - 44px));
-  padding: 56px 44px 44px;
-  box-shadow: 0 28px 90px rgba(10, 22, 10, 0.72);
-  transform: rotate(-2deg);
-  font: italic 28px/1.35 'Cormorant Garamond', Georgia, serif;
-  white-space: pre-wrap;
+.mobile-joystick-knob {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(246, 231, 193, 0.88);
+  border: 1px solid rgba(255, 252, 240, 0.65);
+  box-shadow: 0 3px 10px rgba(8, 14, 6, 0.45);
+  will-change: transform;
 }
-.letter-close {
-  position: absolute;
-  top: 12px; right: 14px;
-  border: none;
-  background: transparent;
-  font: 500 16px 'DM Sans', sans-serif;
-  color: inherit;
-  cursor: pointer;
-}
-.letter-text { margin: 0; }
 
 /* Optional hardware sensor pills (Mic breath & Hand camera) */
 .sensor-pill {
@@ -522,7 +494,6 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .folded-note { animation: none; }
   .hint { transition: none; }
 }
 
@@ -553,7 +524,7 @@ button:focus-visible, input:focus-visible, a:focus-visible {
     font-size: 11.5px;
   }
   .ctrl-btn { font-size: 12px; padding: 7px 11px; }
-  .folded-note { right: 8%; bottom: 36%; }
+  .mobile-joystick { left: 14px; bottom: 215px; width: 82px; height: 82px; }
   .dev-stats { top: 54px; left: 16px; gap: 8px; font-size: 10.5px; }
   .sensor-pill { top: 52px; right: 14px; min-width: 190px; padding: 8px 11px; }
   .hand-pill { top: auto; bottom: 155px; right: 14px; }

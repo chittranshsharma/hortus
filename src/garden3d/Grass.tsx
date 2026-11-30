@@ -286,9 +286,9 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
       let tries = 0;
       while (placed < MAX_LAWN && tries < MAX_LAWN * 6) {
         tries++;
-        const near = rng() < 0.68;
-        const x = near ? (rng() - 0.5) * 14.0 : (rng() - 0.5) * 28.0;
-        const z = near ? -9.5 + rng() * 14.5 : -13.0 + rng() * 22.0;
+        const near = rng() < 0.72;
+        const x = near ? -4.8 + rng() * 9.8 : -7.4 + rng() * 14.8;
+        const z = near ? -6.4 + rng() * 9.8 : -8.8 + rng() * 14.0;
 
         // Keep out of cottage interior & stone wall footing
         if (x > 2.6 && x < 6.4 && z < -4.2 && z > -7.8) continue;
@@ -328,8 +328,8 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
       let tries = 0;
       while (placed < MAX_MEADOW && tries < MAX_MEADOW * 8) {
         tries++;
-        const x = (rng() - 0.45) * 18.0;
-        const z = -10.5 + rng() * 15.5;
+        const x = -6.8 + rng() * 13.8;
+        const z = -8.4 + rng() * 12.8;
         if (x > 2.6 && x < 6.4 && z < -4.2 && z > -7.8) continue;
         if (getGravelPathWeight(x, z) > 0.25) continue;
         if (getCatClearingWeight(x, z) > 0.18) continue; // Keep cat area clean & open
@@ -363,8 +363,8 @@ export function Grass({ wind, grassScale, uNightFactor }: Props) {
       let tries = 0;
       while (placed < MAX_FLOWERS && tries < MAX_FLOWERS * 8) {
         tries++;
-        const x = (rng() - 0.45) * 14.0;
-        const z = -9.5 + rng() * 13.0;
+        const x = -5.6 + rng() * 11.4;
+        const z = -7.6 + rng() * 11.2;
         if (x > 2.6 && x < 6.4 && z < -4.2 && z > -7.8) continue;
         if (getGravelPathWeight(x, z) > 0.28) continue;
         if (getSoilBedWeight(x, z) > 0.52) continue;

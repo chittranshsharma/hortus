@@ -4,12 +4,16 @@
  */
 export function getTerrainHeight(x: number, z: number): number {
   const h =
-    Math.sin(x * 0.16 + 0.5) * Math.cos(z * 0.14 + 0.4) * 0.15 +
-    Math.sin(x * 0.38 - 0.9) * Math.cos(z * 0.34 + 1.1) * 0.06 +
-    Math.sin(x * 0.85 + 2.1) * Math.cos(z * 0.72 - 0.7) * 0.022;
+    Math.sin(x * 0.16 + 0.5) * Math.cos(z * 0.14 + 0.4) * 0.14 +
+    Math.sin(x * 0.38 - 0.9) * Math.cos(z * 0.34 + 1.1) * 0.055 +
+    Math.sin(x * 0.85 + 2.1) * Math.cos(z * 0.72 - 0.7) * 0.02;
+
+  // Gently bank outer perimeter earth up behind surrounding hedges & walls so no flat horizon edge exists
+  const outer = Math.max(0, Math.hypot(x / 6.8, (z + 1.8) / 6.4) - 0.92);
+  const berm = Math.min(0.85, outer * outer * 0.95);
 
   const bed = getSoilBedWeight(x, z);
-  return h + bed * 0.04;
+  return h + bed * 0.04 + berm;
 }
 
 function smoothstep(e0: number, e1: number, x: number): number {
@@ -38,9 +42,9 @@ export function getGravelPathWeight(x: number, z: number): number {
   const wMain = (1 - smoothstep(0.45, 0.95, distMain)) * inMainZ;
 
   // Back-meadow footpath leading through the stone-wall arch (x ~ -1.85, z < -3.0)
-  const archX = -1.85 + Math.sin(z * 0.28) * 0.35;
+  const archX = -1.85 + Math.sin(z * 0.28) * 0.32;
   const distArch = Math.abs(x - archX);
-  const inArchZ = smoothstep(-1.4, -3.2, z) * smoothstep(-10.5, -6.5, z);
+  const inArchZ = smoothstep(-1.4, -3.2, z) * smoothstep(-7.4, -5.4, z);
   const wArch = (1 - smoothstep(0.42, 0.88, distArch)) * inArchZ;
 
   return Math.min(1, Math.max(wMain, wArch));

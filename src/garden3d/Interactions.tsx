@@ -38,6 +38,7 @@ export function CameraController({
   introActiveRef,
   introPoseRef,
   pointerRef,
+  inputChannelRef,
   toyStateRef,
   resetSignal,
   onRoamChange,
@@ -52,6 +53,7 @@ export function CameraController({
     handOffReady: boolean;
   }>;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
+  inputChannelRef: React.MutableRefObject<SharedInputChannel>;
   toyStateRef: React.MutableRefObject<ToyState>;
   resetSignal: number;
   onRoamChange?: (roamed: boolean) => void;
@@ -133,10 +135,11 @@ export function CameraController({
       spherical.current.radius = THREE.MathUtils.lerp(spherical.current.radius, 1.38, safeDt * 4.2);
       spherical.current.phi = THREE.MathUtils.lerp(spherical.current.phi, Math.PI * 0.46, safeDt * 3.5);
     } else {
-      // Smooth keyboard free-roam walking relative to current camera yaw
+      // Smooth keyboard + mobile joystick walking relative to current camera yaw
       const keys = keysHeldRef.current;
-      let moveFwd = 0;
-      let moveRight = 0;
+      const joy = inputChannelRef.current;
+      let moveFwd = joy.moveY;
+      let moveRight = joy.moveX;
       let moveUp = 0;
       if (keys.has('w') || keys.has('arrowup')) moveFwd += 1;
       if (keys.has('s') || keys.has('arrowdown')) moveFwd -= 1;
@@ -145,27 +148,28 @@ export function CameraController({
       if (keys.has('e')) moveUp += 1;
       if (keys.has('q')) moveUp -= 1;
 
-      if (moveFwd !== 0 || moveRight !== 0 || moveUp !== 0) {
+      if (Math.abs(moveFwd) > 0.04 || Math.abs(moveRight) > 0.04 || moveUp !== 0) {
         idleTimerRef.current = 0;
         const yaw = spherical.current.theta;
         const sinY = Math.sin(yaw);
         const cosY = Math.cos(yaw);
-        const walkSpeed = 3.2 * safeDt;
-        const mag = Math.hypot(moveFwd, moveRight) || 1;
-        const nf = moveFwd / mag;
-        const nr = moveRight / mag;
+        const rawLen = Math.hypot(moveFwd, moveRight);
+        const clampLen = rawLen > 1 ? rawLen : 1;
+        const nf = moveFwd / clampLen;
+        const nr = moveRight / clampLen;
+        const walkSpeed = 2.9 * safeDt;
         roamGoal.current.x += (-sinY * nf + cosY * nr) * walkSpeed;
         roamGoal.current.z += (-cosY * nf - sinY * nr) * walkSpeed;
         heightOffsetRef.current = THREE.MathUtils.clamp(
-          heightOffsetRef.current + moveUp * 1.6 * safeDt,
+          heightOffsetRef.current + moveUp * 1.5 * safeDt,
           0.25,
-          2.8
+          2.2
         );
       }
 
-      // Clamp roaming inside the expanded 360-degree garden grounds
-      roamGoal.current.x = THREE.MathUtils.clamp(roamGoal.current.x, -8.5, 8.5);
-      roamGoal.current.z = THREE.MathUtils.clamp(roamGoal.current.z, -9.5, 7.5);
+      // Clamp roaming cleanly inside the hedged cottage garden & orchard (zero bare perimeter visible)
+      roamGoal.current.x = THREE.MathUtils.clamp(roamGoal.current.x, -4.1, 4.3);
+      roamGoal.current.z = THREE.MathUtils.clamp(roamGoal.current.z, -6.3, 3.1);
       roamGoal.current.y =
         getTerrainHeight(roamGoal.current.x, roamGoal.current.z) + heightOffsetRef.current;
 
@@ -182,9 +186,9 @@ export function CameraController({
         spherical.current.radius += velSph.current.r * safeDt;
       }
 
-      // Full 360-degree azimuth unlocked so player can freely inspect every side
-      spherical.current.phi = THREE.MathUtils.clamp(spherical.current.phi, Math.PI * 0.14, Math.PI * 0.482);
-      spherical.current.radius = THREE.MathUtils.clamp(spherical.current.radius, 1.05, 13.5);
+      // Keep camera cleanly inside enclosed hedged perimeter at all 360° angles
+      spherical.current.phi = THREE.MathUtils.clamp(spherical.current.phi, Math.PI * 0.18, Math.PI * 0.465);
+      spherical.current.radius = THREE.MathUtils.clamp(spherical.current.radius, 1.05, 6.2);
 
       const damp = paused ? 0.96 : 0.88;
       velSph.current.theta *= damp;
@@ -198,8 +202,8 @@ export function CameraController({
 
       // Emit roam threshold state only on boundary crossing (zero per-frame React updates)
       const roamed =
-        Math.hypot(roamGoal.current.x - homeTarget.x, roamGoal.current.z - homeTarget.z) > 1.35 ||
-        Math.abs(spherical.current.radius - restRadius) > 2.2;
+        Math.hypot(roamGoal.current.x - homeTarget.x, roamGoal.current.z - homeTarget.z) > 0.75 ||
+        Math.abs(spherical.current.radius - restRadius) > 1.8;
       if (roamed !== isRoamedRef.current) {
         isRoamedRef.current = roamed;
         onRoamChange?.(roamed);
@@ -272,8 +276,8 @@ export function CameraController({
       if ((e.target as HTMLElement).closest('button, input, a')) return;
       const ptr = pointerRef.current;
       if (ptr.inside) {
-        roamGoal.current.x = THREE.MathUtils.clamp(ptr.worldX, -8.0, 8.0);
-        roamGoal.current.z = THREE.MathUtils.clamp(ptr.worldZ, -9.0, 7.0);
+        roamGoal.current.x = THREE.MathUtils.clamp(ptr.worldX, -4.1, 4.3);
+        roamGoal.current.z = THREE.MathUtils.clamp(ptr.worldZ, -6.3, 3.1);
         heightOffsetRef.current = 0.65;
       }
     };

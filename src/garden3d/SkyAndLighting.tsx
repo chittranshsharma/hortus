@@ -12,6 +12,7 @@ interface Props {
   uNightFactor: THREE.IUniform<number>;
   shadowMapSize: number;
   cloudDrift?: boolean;
+  onHdriReady?: () => void;
 }
 
 interface PresetValues {
@@ -119,6 +120,7 @@ export function SkyAndLighting({
   uNightFactor,
   shadowMapSize,
   cloudDrift = true,
+  onHdriReady,
 }: Props) {
   const { scene, gl } = useThree();
   const sunRef = useRef<THREE.DirectionalLight>(null!);
@@ -192,10 +194,12 @@ export function SkyAndLighting({
         scene.environment = envTexRef.current;
         scene.background = envTexRef.current;
         scene.backgroundBlurriness = 0.055;
+        onHdriReady?.();
       },
       undefined,
       () => {
         pmrem?.dispose();
+        onHdriReady?.();
       }
     );
 
@@ -208,7 +212,7 @@ export function SkyAndLighting({
       scene.environment = null;
       scene.background = null;
     };
-  }, [gl, scene]);
+  }, [gl, scene, onHdriReady]);
 
   // Starfield geometry for Night sky
   const starGeo = useMemo(() => {

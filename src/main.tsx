@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MESSAGE, SITE_NAME, type TimePresetId } from './config';
+import { SITE_NAME, type TimePresetId } from './config';
 import type { DevStats, ToolMode, ToyMode } from './garden3d/types';
 import {
   createSharedInputChannel,
@@ -29,10 +29,10 @@ import { FallbackGarden } from './components/FallbackGarden';
 import { LoadingScreen } from './components/LoadingScreen';
 import { GardenOverlay } from './components/GardenOverlay';
 import { DevStatsOverlay } from './components/DevStatsOverlay';
+import { MobileJoystick } from './components/MobileJoystick';
 import './style.css';
 
 const LazyGardenScene = React.lazy(() => import('./garden3d/GardenScene'));
-const LazyNoteDialog = React.lazy(() => import('./components/NoteDialog'));
 const LazyBreathPill = React.lazy(() => import('./features/breath/BreathPill'));
 const LazyHandPill = React.lazy(() => import('./features/hand/HandPill'));
 const LazyArOverlayHud = React.lazy(() => import('./features/ar/ArOverlayHud'));
@@ -76,11 +76,7 @@ const App: React.FC = () => {
   const [introUiRevealed, setIntroUiRevealed] = useState<boolean>(false);
   const initialIntroStartedRef = useRef<boolean>(false);
   const [devStatsOpen, setDevStatsOpen] = useState<boolean>(false);
-  const [bloomedLilies, setBloomedLilies] = useState<Set<number>>(() => new Set());
-  const [discoveries, setDiscoveries] = useState<number>(0);
   const [discoveryText, setDiscoveryText] = useState<string | null>(null);
-  const [noteOpen, setNoteOpen] = useState<boolean>(false);
-  const [showNote, setShowNote] = useState<boolean>(false);
   const [hintVisible, setHintVisible] = useState<boolean>(true);
   const [reduced, setReduced] = useState<boolean>(() =>
     matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -135,8 +131,8 @@ const App: React.FC = () => {
     let raf = 0;
     const tick = (): void => {
       const elapsed = performance.now() - start;
-      setLoadProgress((prev) => Math.max(prev, Math.min(0.95, elapsed / 1800)));
-      if (elapsed >= 3200) {
+      setLoadProgress((prev) => Math.max(prev, Math.min(0.95, elapsed / 2200)));
+      if (elapsed >= 5500) {
         setLoadProgress(1);
         setLoading(false);
       } else {
@@ -192,13 +188,6 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Unlock hidden folded note once 2+ lilies bloom or after exploring 2+ discoveries + 1 bloom
-  useEffect(() => {
-    if (bloomedLilies.size >= 2 || (bloomedLilies.size >= 1 && discoveries >= 2)) {
-      setShowNote(true);
-    }
-  }, [bloomedLilies, discoveries]);
-
   const handleProgress = useCallback((progress: number, active: boolean) => {
     queueMicrotask(() => {
       setLoadProgress((prev) => Math.max(prev, Math.min(0.98, progress)));
@@ -219,17 +208,9 @@ const App: React.FC = () => {
     setLoading(false);
   }, []);
 
-  const handleLilyBloom = useCallback((id: number) => {
-    setBloomedLilies((prev) => {
-      if (prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-  }, []);
+  const handleLilyBloom = useCallback((_id: number) => {}, []);
 
   const handleDiscover = useCallback((msg: string) => {
-    setDiscoveries((d) => d + 1);
     setDiscoveryText(msg);
     if (discoveryTimerRef.current !== null) clearTimeout(discoveryTimerRef.current);
     discoveryTimerRef.current = window.setTimeout(() => setDiscoveryText(null), 4200);
@@ -398,13 +379,11 @@ const App: React.FC = () => {
   const handleReplayIntro = useCallback(() => {
     if (reduced) return;
     setPhotoMode(false);
-    setNoteOpen(false);
     setRoamed(false);
     setIntroUiRevealed(false);
     setIntroPlaying(true);
   }, [reduced]);
 
-  const handleTogglePause = useCallback(() => setPaused((p) => !p), []);
   const handleToggleBreath = useCallback(() => {
     setBreathEnabled((prev) => {
       const next = !prev;
@@ -453,8 +432,6 @@ const App: React.FC = () => {
   const handleRecenterAr = useCallback(() => {
     setArRecenterSignal((n) => n + 1);
   }, []);
-  const handleOpenNote = useCallback(() => setNoteOpen(true), []);
-  const handleCloseNote = useCallback(() => setNoteOpen(false), []);
 
   return (
     <div
@@ -559,6 +536,13 @@ const App: React.FC = () => {
       </div>
 
       {!arActive && (
+        <MobileJoystick
+          visible={!loading && !introPlaying && !photoMode}
+          inputChannelRef={inputChannelRef}
+        />
+      )}
+
+      {!arActive && (
         <GardenOverlay
         preset={preset}
         toolMode={toolMode}
@@ -571,7 +555,6 @@ const App: React.FC = () => {
         handSupported={featureFlags.handSupported}
         handEnabled={handEnabled}
         arSupported={featureFlags.arSupported}
-        paused={paused}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
         roamed={roamed}
@@ -579,8 +562,6 @@ const App: React.FC = () => {
         introUiRevealed={introUiRevealed}
         hintVisible={hintVisible}
         discoveryText={discoveryText}
-        showNote={showNote}
-        noteOpen={noteOpen}
         ready={!loading}
         onPresetChange={setPreset}
         onToggleTool={handleToggleTool}
@@ -591,7 +572,6 @@ const App: React.FC = () => {
         onToggleBreath={handleToggleBreath}
         onToggleHand={handleToggleHand}
         onStartAr={handleStartAr}
-        onTogglePause={handleTogglePause}
         onSendBreeze={handleSendBreeze}
         onWaterGarden={handleWaterGarden}
         onToggleRain={handleToggleRain}
@@ -600,14 +580,7 @@ const App: React.FC = () => {
         onResetView={handleResetView}
         onSkipIntro={handleSkipIntro}
         onReplayIntro={handleReplayIntro}
-        onOpenNote={handleOpenNote}
         />
-      )}
-
-      {noteOpen && (
-        <Suspense fallback={null}>
-          <LazyNoteDialog message={MESSAGE} onClose={handleCloseNote} />
-        </Suspense>
       )}
     </div>
   );

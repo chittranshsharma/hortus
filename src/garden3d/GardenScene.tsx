@@ -204,6 +204,11 @@ function SceneInner({
   const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
 
   const readyCalledRef = useRef(false);
+  const hdriReadyRef = useRef(false);
+  const modelsReadyRef = useRef(false);
+  const compilePrewarmedRef = useRef(false);
+  const warmupFramesRef = useRef(0);
+  const mountTsRef = useRef(performance.now());
   const qualityCtrlRef = useRef<AdaptiveQualityController | null>(null);
   if (!qualityCtrlRef.current) {
     qualityCtrlRef.current = new AdaptiveQualityController(quality);
@@ -246,6 +251,14 @@ function SceneInner({
 
   const handleHoldFocus = useCallback((target: THREE.Vector3 | null) => {
     holdTargetRef.current = target;
+  }, []);
+
+  const handleHdriReady = useCallback(() => {
+    hdriReadyRef.current = true;
+  }, []);
+
+  const handleModelsReady = useCallback(() => {
+    modelsReadyRef.current = true;
   }, []);
 
   const handleGroundAction = useCallback(
@@ -310,14 +323,33 @@ function SceneInner({
       frameStatsRef.current.lastTs = 0;
     }
 
+    // Wait until HDRI, GLTFs, shader compile & 2 warmup frames finish so zero blue/black patches flash
     if (!readyCalledRef.current) {
-      readyCalledRef.current = true;
-      onReady?.();
+      const elapsedReady = now - mountTsRef.current;
+      const assetsSettled = (hdriReadyRef.current && modelsReadyRef.current) || elapsedReady > 2600;
+      if (assetsSettled && !compilePrewarmedRef.current) {
+        compilePrewarmedRef.current = true;
+        try {
+          if (!isWebGpuRenderer(gl)) {
+            (gl as { compile?: (s: THREE.Scene, c: THREE.Camera) => void }).compile?.(scene, camera);
+          }
+        } catch {
+          // Ignore synchronous compile failures if context differs
+        }
+      }
+      if (compilePrewarmedRef.current) {
+        warmupFramesRef.current += 1;
+        if (warmupFramesRef.current >= 2) {
+          readyCalledRef.current = true;
+          onReady?.();
+        }
+      }
     }
   });
 
   return (
     <>
+      {!arActive && <color attach="background" args={['#1d2715']} />}
       <group visible={!arActive}>
         <CinematicIntro
           wind={wind}
@@ -335,6 +367,7 @@ function SceneInner({
           introActiveRef={introActiveRef}
           introPoseRef={introPoseRef}
           pointerRef={pointerRef}
+          inputChannelRef={inputChannelRef}
           toyStateRef={toyStateRef}
           resetSignal={resetSignal}
           onRoamChange={onRoamChange}
@@ -357,6 +390,7 @@ function SceneInner({
           uNightFactor={uNightFactor}
           shadowMapSize={quality.shadowMapSize}
           cloudDrift={!reducedMotion}
+          onHdriReady={handleHdriReady}
         />
 
       <Terrain
@@ -394,6 +428,7 @@ function SceneInner({
       <GardenEnvironment
         wind={wind}
         lightStateRef={lightStateRef}
+        onModelsReady={handleModelsReady}
       />
 
       <Lanterns

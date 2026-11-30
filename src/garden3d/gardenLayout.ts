@@ -89,7 +89,7 @@ export function canPlaceLanternAt(
   z: number,
   existing: SavedLantern[]
 ): boolean {
-  if (x < -7.5 || x > 7.5 || z < -8.5 || z > 5.5) return false;
+  if (x < -4.4 || x > 4.6 || z < -6.8 || z > 3.6) return false;
   if (x > 2.4 && z < -3.6) return false; // Cottage body
   if (Math.abs(z + 5.08) < 0.45 && Math.abs(x + 1.85) > 0.7) return false; // Stone wall
   for (let i = 0; i < existing.length; i++) {

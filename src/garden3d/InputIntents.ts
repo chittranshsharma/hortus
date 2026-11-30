@@ -32,6 +32,9 @@ export interface SharedInputChannel {
   handWorldX: number;
   handWorldY: number;
   handWorldZ: number;
+  /** Analog mobile joystick vector (-1..+1 horizontal/forward) updated off React state */
+  moveX: number;
+  moveY: number;
   /** Audio breath & hum modulators updated off main React state */
   breathActive: boolean;
   breathCalibrating: boolean;
@@ -78,6 +81,8 @@ export function createSharedInputChannel(): SharedInputChannel {
     handWorldX: 0,
     handWorldY: 1.0,
     handWorldZ: 0.2,
+    moveX: 0,
+    moveY: 0,
     breathActive: false,
     breathCalibrating: false,
     breathLevel: 0,

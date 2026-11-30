@@ -155,36 +155,97 @@ function angleDiff(target: number, current: number): number {
   return d;
 }
 
-/** Avoid flower beds, stone wall, bench, and cottage bounds cleanly */
-function clampCatGardenPos(pos: THREE.Vector3): void {
-  pos.x = clamp(pos.x, -1.15, 2.95);
-  pos.z = clamp(pos.z, -2.95, 1.8);
+const CAT_OBSTACLES: ReadonlyArray<readonly [number, number, number]> = [
+  [-1.65, -0.45, 0.9], // Painted bench
+  [0.8, 0.08, 0.62], // Hero lily bed
+  [-0.25, -1.25, 0.58], // Mid lily bed
+  [-1.15, 0.35, 0.52], // Left lily bed
+  [-2.3, -3.1, 0.52], // Overhanging tree trunk
+];
 
-  // Stay outside garden bench footprint around (-1.65, -0.45)
-  const bdx = pos.x + 1.65;
-  const bdz = pos.z + 0.45;
-  const bd = Math.hypot(bdx, bdz);
-  if (bd < 0.85 && bd > 0.001) {
-    pos.x = -1.65 + (bdx / bd) * 0.85;
-    pos.z = -0.45 + (bdz / bd) * 0.85;
+/** Avoid flower beds, stone wall, bench, props, and cottage bounds cleanly */
+function clampCatGardenPos(
+  pos: THREE.Vector3,
+  knockedProps?: Array<{ x: number; z: number; radius: number }>
+): void {
+  pos.x = clamp(pos.x, -1.35, 3.05);
+  pos.z = clamp(pos.z, -3.35, 1.95);
+
+  // Cottage body wall avoidance (x > 2.25 && z < -3.3)
+  if (pos.x > 2.25 && pos.z < -3.3) {
+    if (pos.x - 2.25 < -3.3 - pos.z) pos.x = 2.25;
+    else pos.z = -3.3;
   }
 
-  // Smoothly slide around flower beds so the cat never clips lilies or gets stuck
-  const beds: Array<[number, number, number]> = [
-    [0.8, 0.08, 0.58],
-    [-0.25, -1.25, 0.56],
-    [-1.15, 0.35, 0.48],
-  ];
-  for (let i = 0; i < beds.length; i++) {
-    const [cx, cz, rad] = beds[i];
+  for (let i = 0; i < CAT_OBSTACLES.length; i++) {
+    const [cx, cz, rad] = CAT_OBSTACLES[i];
     const dx = pos.x - cx;
     const dz = pos.z - cz;
     const d = Math.hypot(dx, dz);
-    if (d < rad && d > 0.001) {
+    if (d < rad && d > 0.0005) {
       pos.x = cx + (dx / d) * rad;
       pos.z = cz + (dz / d) * rad;
     }
   }
+
+  if (knockedProps) {
+    for (let i = 0; i < knockedProps.length; i++) {
+      const pr = knockedProps[i];
+      const dx = pos.x - pr.x;
+      const dz = pos.z - pr.z;
+      const minR = pr.radius + 0.14;
+      const d = Math.hypot(dx, dz);
+      if (d < minR && d > 0.0005) {
+        pos.x = pr.x + (dx / d) * minR;
+        pos.z = pr.z + (dz / d) * minR;
+      }
+    }
+  }
+}
+
+/** Blend tangential avoidance steering around nearby obstacles so cat walks gracefully around flower beds */
+function steerAroundObstacles(
+  pos: THREE.Vector3,
+  dirX: number,
+  dirZ: number,
+  outSteer: THREE.Vector2,
+  knockedProps?: Array<{ x: number; z: number; radius: number }>
+): void {
+  let sx = dirX;
+  let sz = dirZ;
+
+  const applyCircleAvoid = (cx: number, cz: number, rad: number) => {
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const d = Math.hypot(dx, dz);
+    const lookAhead = rad + 0.42;
+    if (d < lookAhead && d > 0.001) {
+      const nx = dx / d;
+      const nz = dz / d;
+      const approach = -(dirX * nx + dirZ * nz);
+      if (approach > -0.15) {
+        const w = (1 - d / lookAhead) * (1.2 + Math.max(0, approach));
+        // Tangent direction chosen to preserve current forward intent
+        const tx = -nz;
+        const tz = nx;
+        const sign = tx * dirX + tz * dirZ >= 0 ? 1 : -1;
+        sx += (tx * sign * 1.45 + nx * 0.7) * w;
+        sz += (tz * sign * 1.45 + nz * 0.7) * w;
+      }
+    }
+  };
+
+  for (let i = 0; i < CAT_OBSTACLES.length; i++) {
+    applyCircleAvoid(CAT_OBSTACLES[i][0], CAT_OBSTACLES[i][1], CAT_OBSTACLES[i][2]);
+  }
+  if (knockedProps) {
+    for (let i = 0; i < knockedProps.length; i++) {
+      applyCircleAvoid(knockedProps[i].x, knockedProps[i].z, knockedProps[i].radius + 0.14);
+    }
+  }
+
+  const len = Math.hypot(sx, sz) || 1;
+  outSteer.set(sx / len, sz / len);
 }
 
 export function GardenCat({
@@ -233,11 +294,14 @@ export function GardenCat({
   const blinkTimerRef = useRef(2.8);
   const pounceProgressRef = useRef(0);
   const pounceHitRef = useRef(false);
+  const ballPounceCooldownRef = useRef(0);
   const pounceStartRef = useRef(new THREE.Vector3());
+  const velRef = useRef(new THREE.Vector2(0, 0));
 
   // Scratch vectors (zero allocations in useFrame)
   const scratchDiff = useMemo(() => new THREE.Vector3(), []);
   const scratchLook = useMemo(() => new THREE.Vector3(), []);
+  const scratchSteer = useMemo(() => new THREE.Vector2(), []);
 
   const furTextures = useMemo(() => {
     const tex = makeFurTextures();
@@ -476,6 +540,7 @@ export function GardenCat({
 
     if (purrTimerRef.current > 0) purrTimerRef.current = Math.max(0, purrTimerRef.current - safeDt);
     if (handPetCooldownRef.current > 0) handPetCooldownRef.current = Math.max(0, handPetCooldownRef.current - safeDt);
+    if (ballPounceCooldownRef.current > 0) ballPounceCooldownRef.current = Math.max(0, ballPounceCooldownRef.current - safeDt);
 
     // Stage 6 hand tracking pet & call interaction
     const ch = inputChannelRef?.current;
@@ -537,14 +602,15 @@ export function GardenCat({
       const ballDist = Math.hypot(toy.ballPos.x - pos.x, toy.ballPos.z - pos.z);
       if (ballSpeed > 0.08 || ballDist > 0.42) {
         targetRef.current.copy(toy.ballPos);
-        if (ballDist < 0.46 && ballSpeed < 0.45) {
-          // Playful bat pounce on settled/slow ball!
+        if (ballDist < 0.46 && ballSpeed < 0.45 && ballPounceCooldownRef.current <= 0) {
+          // Playful bat pounce on settled/slow ball with cooldown so she doesn't loop in place!
+          ballPounceCooldownRef.current = 2.4;
           stateRef.current = 'pounce';
           pounceProgressRef.current = 0;
           pounceHitRef.current = false;
           pounceStartRef.current.copy(pos);
           timerRef.current = 0.7;
-        } else {
+        } else if (ballDist > 0.42) {
           stateRef.current = ballSpeed > 0.4 ? 'trot' : 'walk';
           timerRef.current = 0.35;
         }
@@ -611,34 +677,58 @@ export function GardenCat({
       scratchDiff.subVectors(targetRef.current, pos);
       scratchDiff.y = 0;
       const dist = scratchDiff.length();
-      if (dist > 0.14) {
-        const desiredYaw = Math.atan2(scratchDiff.x, scratchDiff.z);
-        yawRef.current += angleDiff(desiredYaw, yawRef.current) * clamp(safeDt * 6.5, 0, 1);
-        speed = Math.min(maxSpeed, dist * 2.2);
-        prevStepPosRef.current.copy(pos);
-        pos.x += (scratchDiff.x / dist) * speed * safeDt;
-        pos.z += (scratchDiff.z / dist) * speed * safeDt;
-        clampCatGardenPos(pos);
+      if (dist > 0.16) {
+        const rawDirX = scratchDiff.x / dist;
+        const rawDirZ = scratchDiff.z / dist;
+        steerAroundObstacles(pos, rawDirX, rawDirZ, scratchSteer, kp?.props);
 
-        // Anti-stuck watchdog: recover smoothly if blocked cleanly
+        const desiredSpeed = Math.min(maxSpeed, dist * 2.15);
+        const goalVx = scratchSteer.x * desiredSpeed;
+        const goalVz = scratchSteer.y * desiredSpeed;
+        const accelAlpha = clamp(safeDt * 6.5, 0, 1);
+        velRef.current.x += (goalVx - velRef.current.x) * accelAlpha;
+        velRef.current.y += (goalVz - velRef.current.y) * accelAlpha;
+
+        const velMag = velRef.current.length();
+        const prevYaw = yawRef.current;
+        if (velMag > 0.04) {
+          const desiredYaw = Math.atan2(velRef.current.x, velRef.current.y);
+          const yawDelta = angleDiff(desiredYaw, yawRef.current);
+          yawRef.current += yawDelta * clamp(safeDt * 7.2, 0, 1);
+          // Lean subtly into turns while trotting
+          bodyRoll = clamp(-yawDelta * velMag * 0.16, -0.14, 0.14);
+        }
+
+        prevStepPosRef.current.copy(pos);
+        pos.x += velRef.current.x * safeDt;
+        pos.z += velRef.current.y * safeDt;
+        clampCatGardenPos(pos, kp?.props);
+
+        // Actual moved ground distance drives paw stride cleanly (never skates against obstacles)
         const stepDist = Math.hypot(pos.x - prevStepPosRef.current.x, pos.z - prevStepPosRef.current.z);
-        if (stepDist < speed * safeDt * 0.18) {
+        speed = stepDist / Math.max(0.004, safeDt);
+        if (speed < 0.025 && velMag > 0.12) {
+          // Blocked despite tangential steer -> nudge away gracefully & yield
           stuckTimerRef.current += safeDt;
-          if (stuckTimerRef.current > 0.75) {
+          if (stuckTimerRef.current > 0.7) {
             stuckTimerRef.current = 0;
+            velRef.current.set(0, 0);
+            yawRef.current = prevYaw;
             targetRef.current.set(1.78, getTerrainHeight(1.78, 0.48), 0.48);
             stateRef.current = 'sit';
-            timerRef.current = 2.5;
+            timerRef.current = 2.2;
           }
         } else {
           stuckTimerRef.current = 0;
         }
       } else {
         stuckTimerRef.current = 0;
+        velRef.current.multiplyScalar(Math.max(0, 1 - safeDt * 9));
         stateRef.current = toy.treatActive ? 'sniff' : 'sit';
         timerRef.current = 3.2;
       }
     } else if (st === 'stalk') {
+      velRef.current.multiplyScalar(Math.max(0, 1 - safeDt * 10));
       scratchDiff.subVectors(targetRef.current, pos);
       scratchDiff.y = 0;
       const dist = scratchDiff.length();
@@ -659,15 +749,16 @@ export function GardenCat({
         timerRef.current = 0.65;
       }
     } else if (st === 'pounce') {
+      velRef.current.set(0, 0);
       pounceProgressRef.current = clamp(pounceProgressRef.current + safeDt * 1.9, 0, 1);
       const p = pounceProgressRef.current;
-      const destX = clamp(pounceStartRef.current.x + Math.sin(yawRef.current) * 0.42, -1.6, 2.5);
-      const destZ = clamp(pounceStartRef.current.z + Math.cos(yawRef.current) * 0.42, -2.7, 1.8);
-      pos.x = THREE.MathUtils.lerp(pounceStartRef.current.x, destX, p);
-      pos.z = THREE.MathUtils.lerp(pounceStartRef.current.z, destZ, p);
-      clampCatGardenPos(pos);
-      hopY = Math.sin(p * Math.PI) * 0.22;
-      bodyPitch = (0.5 - p) * 0.65;
+      // Forward incremental step along unobstructed heading instead of hard target snap
+      const hopStep = 0.46 * safeDt * 1.9;
+      pos.x += Math.sin(yawRef.current) * hopStep;
+      pos.z += Math.cos(yawRef.current) * hopStep;
+      clampCatGardenPos(pos, kp?.props);
+      hopY = Math.sin(p * Math.PI) * 0.21;
+      bodyPitch = (0.5 - p) * 0.62;
 
       // Knock yarn ball if active near pounce peak/landing
       if (toy.ballActive && !pounceHitRef.current && p > 0.55) {
@@ -733,11 +824,14 @@ export function GardenCat({
       headPitch = -0.18;
     }
 
-    // 3. Apply Terrain Height & Slope Align
+    // 3. Apply Terrain Height & Full Pitch/Roll Terrain Slope Align
     const groundY = getTerrainHeight(pos.x, pos.z);
-    const fwdX = pos.x + Math.sin(yawRef.current) * 0.16;
-    const fwdZ = pos.z + Math.cos(yawRef.current) * 0.16;
-    const slopePitch = clamp(-(getTerrainHeight(fwdX, fwdZ) - groundY) / 0.16 * 0.55, -0.28, 0.28);
+    const sinY = Math.sin(yawRef.current);
+    const cosY = Math.cos(yawRef.current);
+    const fwdH = getTerrainHeight(pos.x + sinY * 0.16, pos.z + cosY * 0.16);
+    const rightH = getTerrainHeight(pos.x + cosY * 0.12, pos.z - sinY * 0.12);
+    const slopePitch = clamp(-((fwdH - groundY) / 0.16) * 0.55, -0.28, 0.28);
+    const slopeRoll = clamp(-((rightH - groundY) / 0.12) * 0.35, -0.18, 0.18);
 
     pos.y = groundY;
     if (rootRef.current) {
@@ -756,7 +850,7 @@ export function GardenCat({
       );
       bodyPivotRef.current.rotation.z = THREE.MathUtils.lerp(
         bodyPivotRef.current.rotation.z,
-        bodyRoll,
+        bodyRoll + slopeRoll,
         clamp(safeDt * 8, 0, 1)
       );
       bodyPivotRef.current.scale.set(1, breathe, 1);
@@ -795,8 +889,8 @@ export function GardenCat({
     // Night eye reflection boost
     mats.eyeIris.emissiveIntensity = 0.22 + night * 0.85;
 
-    // 5. Jointed Leg Gait & Poses (FL=0, FR=1, BL=2, BR=3)
-    walkPhaseRef.current += (0.5 + speed * 8.2) * safeDt;
+    // 5. Jointed Leg Gait & Poses driven purely by true ground speed (no frozen walking in place)
+    walkPhaseRef.current += (st === 'walk' || st === 'trot' ? speed * 8.8 : 0) * safeDt;
     const wp = walkPhaseRef.current;
 
     for (let i = 0; i < 4; i++) {

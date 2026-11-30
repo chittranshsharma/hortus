@@ -14,7 +14,6 @@ interface GardenOverlayProps {
   handSupported: boolean;
   handEnabled: boolean;
   arSupported: boolean;
-  paused: boolean;
   rainEnabled: boolean;
   photoMode: boolean;
   roamed: boolean;
@@ -22,8 +21,6 @@ interface GardenOverlayProps {
   introUiRevealed: boolean;
   hintVisible: boolean;
   discoveryText: string | null;
-  showNote: boolean;
-  noteOpen: boolean;
   ready: boolean;
   onPresetChange: (nextPreset: TimePresetId) => void;
   onToggleTool: (nextTool: ToolMode) => void;
@@ -34,7 +31,6 @@ interface GardenOverlayProps {
   onToggleBreath: () => void;
   onToggleHand: () => void;
   onStartAr: () => void;
-  onTogglePause: () => void;
   onSendBreeze: () => void;
   onWaterGarden: () => void;
   onToggleRain: () => void;
@@ -43,7 +39,6 @@ interface GardenOverlayProps {
   onResetView: () => void;
   onSkipIntro: () => void;
   onReplayIntro: () => void;
-  onOpenNote: () => void;
 }
 
 export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
@@ -59,7 +54,6 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     handSupported,
     handEnabled,
     arSupported,
-    paused,
     rainEnabled,
     photoMode,
     roamed,
@@ -67,8 +61,6 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     introUiRevealed,
     hintVisible,
     discoveryText,
-    showNote,
-    noteOpen,
     ready,
     onPresetChange,
     onToggleTool,
@@ -79,7 +71,6 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onToggleBreath,
     onToggleHand,
     onStartAr,
-    onTogglePause,
     onSendBreeze,
     onWaterGarden,
     onToggleRain,
@@ -88,7 +79,6 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onResetView,
     onSkipIntro,
     onReplayIntro,
-    onOpenNote,
   }) {
     const [confirmClearPlanted, setConfirmClearPlanted] = React.useState(false);
     const [confirmClearLanterns, setConfirmClearLanterns] = React.useState(false);
@@ -361,29 +351,9 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               >
                 Save
               </button>
-              <button
-                type="button"
-                className={`ctrl-btn${paused ? ' is-active' : ''}`}
-                onClick={onTogglePause}
-                aria-pressed={paused}
-                aria-label={paused ? 'Resume motion' : 'Pause motion'}
-              >
-                {paused ? 'Resume' : 'Pause'}
-              </button>
             </div>
           </footer>
         ) : null}
-
-        {showNote && !noteOpen && !photoMode && showChrome && (
-          <button
-            type="button"
-            className="folded-note"
-            onClick={onOpenNote}
-            aria-label="Open the hidden note tucked in the garden"
-          >
-            ✉
-          </button>
-        )}
       </div>
     );
   }

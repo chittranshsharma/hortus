@@ -226,7 +226,7 @@ function TreeAndHedgeBackdrop({ wind }: { wind: WindSystem }) {
   }, []);
 
   const TREE_CARDS = 105;
-  const HEDGE_CARDS = 300;
+  const HEDGE_CARDS = 390;
 
   useEffect(() => {
     let seed = 5512;
@@ -269,15 +269,31 @@ function TreeAndHedgeBackdrop({ wind }: { wind: WindSystem }) {
 
     if (hedgeLeafRef.current) {
       for (let i = 0; i < HEDGE_CARDS; i++) {
-        const rightWing = i > 235;
-        const x = rightWing ? 4.8 + rand() * 6.5 : -6.8 + rand() * 10.2;
-        const z = rightWing ? -5.8 + rand() * 5.2 : -5.35 - rand() * 3.8;
+        let x = 0;
+        let z = 0;
+        if (i < 160) {
+          // Back orchard hedgerow enclosing z = -7.6 .. -5.2 behind the stone wall
+          x = -6.2 + rand() * 12.6;
+          z = -8.4 + rand() * 2.2;
+        } else if (i < 245) {
+          // Left perimeter hedgerow (x = -6.8 .. -4.8, z = -7.8 .. 4.8)
+          x = -6.8 + rand() * 1.8;
+          z = -7.8 + rand() * 12.6;
+        } else if (i < 330) {
+          // Right perimeter hedgerow (x = 5.0 .. 7.2, z = -7.6 .. 4.8)
+          x = 5.0 + rand() * 2.2;
+          z = -7.6 + rand() * 12.4;
+        } else {
+          // Foreground-south framing hedge border behind default camera view
+          x = -6.4 + rand() * 13.0;
+          z = 4.2 + rand() * 2.0;
+        }
         const hBase = getTerrainHeight(x, z);
-        const y = hBase + 0.05 + rand() * 1.55 + (z < -7.0 ? 0.35 : 0);
+        const y = hBase - 0.08 + rand() * 1.75;
 
         dummy.position.set(x, y, z);
         dummy.rotation.set(0.22 + (rand() - 0.5) * 0.9, rand() * Math.PI * 2, (rand() - 0.5) * 0.7);
-        dummy.scale.setScalar(0.85 + rand() * 0.65);
+        dummy.scale.setScalar(0.95 + rand() * 0.75);
         dummy.updateMatrix();
         hedgeLeafRef.current.setMatrixAt(i, dummy.matrix);
 
@@ -331,7 +347,7 @@ function TreeAndHedgeBackdrop({ wind }: { wind: WindSystem }) {
  * Real Poly Haven plants, wildflowers, 3D grass tufts, painted wooden bench,
  * and interactive galvanized metal watering can.
  */
-function PolyHavenModels() {
+function PolyHavenModels({ onModelsReady }: { onModelsReady?: () => void }) {
   const shrub3 = useGLTF(MODEL_PATHS.shrub3);
   const fern = useGLTF(MODEL_PATHS.fern);
   const celandine = useGLTF(MODEL_PATHS.celandine);
@@ -341,6 +357,10 @@ function PolyHavenModels() {
   const empodium = useGLTF(MODEL_PATHS.empodium);
   const bermuda = useGLTF(MODEL_PATHS.bermudaGrass);
   const meadow = useGLTF(MODEL_PATHS.meadowGrass);
+
+  useEffect(() => {
+    onModelsReady?.();
+  }, [onModelsReady]);
 
   const staticInstances = useMemo(() => {
     const prep = (
@@ -433,12 +453,14 @@ export function StoneWall() {
   // Leave a clean garden walkway archway around x = -1.85 for 360-degree roaming
   const segments = useMemo(
     () => [
+      // Leave a clean garden walkway archway around x = -1.85; side stone walls enclose perimeter tightly
       { x: -4.2, z: -5.1, y: getTerrainHeight(-4.2, -5.1) + 0.5, rotY: -0.04, width: 2.8 },
       { x: 0.05, z: -5.08, y: getTerrainHeight(0.05, -5.08) + 0.5, rotY: 0.02, width: 2.2 },
       { x: 2.25, z: -5.05, y: getTerrainHeight(2.25, -5.05) + 0.5, rotY: 0.04, width: 2.2 },
-      // Side low stone garden walls curving out cleanly for 360-degree enclosure
-      { x: -6.2, z: -3.2, y: getTerrainHeight(-6.2, -3.2) + 0.48, rotY: 1.32, width: 3.4 },
-      { x: 6.9, z: -3.5, y: getTerrainHeight(6.9, -3.5) + 0.48, rotY: -1.35, width: 3.6 },
+      { x: -5.45, z: -1.6, y: getTerrainHeight(-5.45, -1.6) + 0.48, rotY: 1.48, width: 6.8 },
+      { x: 5.55, z: -1.4, y: getTerrainHeight(5.55, -1.4) + 0.48, rotY: -1.48, width: 6.8 },
+      { x: -0.2, z: -7.55, y: getTerrainHeight(-0.2, -7.55) + 0.48, rotY: 0.01, width: 10.8 },
+      { x: 0.1, z: 4.55, y: getTerrainHeight(0.1, 4.55) + 0.42, rotY: 0.01, width: 11.2 },
     ],
     []
   );
@@ -750,9 +772,11 @@ export function CottageFlowers() {
 export function GardenEnvironment({
   wind,
   lightStateRef,
+  onModelsReady,
 }: {
   wind: WindSystem;
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
+  onModelsReady?: () => void;
 }) {
   return (
     <>
@@ -761,7 +785,7 @@ export function GardenEnvironment({
       <CottageFlowers />
       <TreeAndHedgeBackdrop wind={wind} />
       <Suspense fallback={null}>
-        <PolyHavenModels />
+        <PolyHavenModels onModelsReady={onModelsReady} />
       </Suspense>
     </>
   );
