@@ -13,6 +13,7 @@ interface GardenOverlayProps {
   breathEnabled: boolean;
   handSupported: boolean;
   handEnabled: boolean;
+  arSupported: boolean;
   paused: boolean;
   rainEnabled: boolean;
   photoMode: boolean;
@@ -32,6 +33,7 @@ interface GardenOverlayProps {
   onResetProps: () => void;
   onToggleBreath: () => void;
   onToggleHand: () => void;
+  onStartAr: () => void;
   onTogglePause: () => void;
   onSendBreeze: () => void;
   onWaterGarden: () => void;
@@ -56,6 +58,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     breathEnabled,
     handSupported,
     handEnabled,
+    arSupported,
     paused,
     rainEnabled,
     photoMode,
@@ -75,6 +78,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onResetProps,
     onToggleBreath,
     onToggleHand,
+    onStartAr,
     onTogglePause,
     onSendBreeze,
     onWaterGarden,
@@ -311,6 +315,16 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
                   aria-label={handEnabled ? 'Stop camera hand tracking' : 'Reach in with hand tracking'}
                 >
                   Reach in
+                </button>
+              )}
+              {arSupported && (
+                <button
+                  type="button"
+                  className="ctrl-btn"
+                  onClick={onStartAr}
+                  aria-label="View miniature garden on your table in AR"
+                >
+                  View on my table
                 </button>
               )}
               {roamed && (

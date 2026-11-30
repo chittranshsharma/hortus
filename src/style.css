@@ -486,6 +486,41 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   flex-shrink: 0;
 }
 
+/* WebXR AR DOM Overlay */
+.ar-overlay-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+}
+.ar-hud {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  pointer-events: auto;
+}
+.ar-hud-tip {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(16, 26, 12, 0.72);
+  border: 1px solid rgba(255, 248, 224, 0.24);
+  backdrop-filter: blur(10px);
+  color: #f6f0dc;
+  font: 400 12.5px/1.35 'DM Sans', sans-serif;
+  text-align: center;
+}
+.ar-hud-actions {
+  display: flex;
+  gap: 10px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .folded-note { animation: none; }
   .hint { transition: none; }

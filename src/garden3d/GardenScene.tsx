@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+
+const LazyArSessionController = React.lazy(() => import('../features/ar/ArSessionController'));
 
 import type { TimePresetId } from '../config';
 import { AdaptiveQualityController, detectQualityTier } from './QualityManager';
@@ -91,6 +93,13 @@ function SceneInner({
   onGust,
   onDiscover,
   onReady,
+  arRequested,
+  arActive,
+  arOverlayRoot,
+  arRecenterSignal,
+  onArSessionStateChange,
+  onArPlacedChange,
+  onExitAr,
 }: {
   wind: WindSystem;
   preset: TimePresetId;
@@ -123,6 +132,13 @@ function SceneInner({
   onGust: (normX: number, strength: number) => void;
   onDiscover?: (msg: string) => void;
   onReady?: () => void;
+  arRequested: boolean;
+  arActive: boolean;
+  arOverlayRoot: HTMLElement | null;
+  arRecenterSignal: number;
+  onArSessionStateChange: (active: boolean) => void;
+  onArPlacedChange: (placed: boolean) => void;
+  onExitAr: (message?: string) => void;
 }) {
   const { gl, scene, camera } = useThree();
 
@@ -291,45 +307,46 @@ function SceneInner({
 
   return (
     <>
-      <CinematicIntro
-        wind={wind}
-        active={introPlaying}
-        paused={paused}
-        introActiveRef={introActiveRef}
-        introPoseRef={introPoseRef}
-        onRevealUi={onIntroRevealUi}
-        onFinish={onIntroFinish}
-      />
-      <CameraController
-        paused={paused}
-        reducedMotion={reducedMotion}
-        holdTargetRef={holdTargetRef}
-        introActiveRef={introActiveRef}
-        introPoseRef={introPoseRef}
-        pointerRef={pointerRef}
-        toyStateRef={toyStateRef}
-        resetSignal={resetSignal}
-        onRoamChange={onRoamChange}
-      />
-      <WindInteraction
-        wind={wind}
-        paused={paused}
-        introActiveRef={introActiveRef}
-        pointerRef={pointerRef}
-        inputChannelRef={inputChannelRef}
-        toyStateRef={toyStateRef}
-        onGust={onGust}
-        onGroundAction={handleGroundAction}
-        onGroundRipple={handleGroundRipple}
-      />
+      <group visible={!arActive}>
+        <CinematicIntro
+          wind={wind}
+          active={introPlaying}
+          paused={paused}
+          introActiveRef={introActiveRef}
+          introPoseRef={introPoseRef}
+          onRevealUi={onIntroRevealUi}
+          onFinish={onIntroFinish}
+        />
+        <CameraController
+          paused={paused || arActive}
+          reducedMotion={reducedMotion}
+          holdTargetRef={holdTargetRef}
+          introActiveRef={introActiveRef}
+          introPoseRef={introPoseRef}
+          pointerRef={pointerRef}
+          toyStateRef={toyStateRef}
+          resetSignal={resetSignal}
+          onRoamChange={onRoamChange}
+        />
+        <WindInteraction
+          wind={wind}
+          paused={paused || arActive}
+          introActiveRef={introActiveRef}
+          pointerRef={pointerRef}
+          inputChannelRef={inputChannelRef}
+          toyStateRef={toyStateRef}
+          onGust={onGust}
+          onGroundAction={handleGroundAction}
+          onGroundRipple={handleGroundRipple}
+        />
 
-      <SkyAndLighting
-        preset={preset}
-        lightStateRef={lightStateRef}
-        uNightFactor={uNightFactor}
-        shadowMapSize={quality.shadowMapSize}
-        cloudDrift={!reducedMotion}
-      />
+        <SkyAndLighting
+          preset={preset}
+          lightStateRef={lightStateRef}
+          uNightFactor={uNightFactor}
+          shadowMapSize={quality.shadowMapSize}
+          cloudDrift={!reducedMotion}
+        />
 
       <Terrain
         wetnessRef={wetnessRef}
@@ -453,15 +470,32 @@ function SceneInner({
       />
 
       <HandRing inputChannelRef={inputChannelRef} />
+      </group>
 
-      <PostProcessing
-        quality={quality}
-        lightStateRef={lightStateRef}
-        holdTargetRef={holdTargetRef}
-        introActiveRef={introActiveRef}
-        introPoseRef={introPoseRef}
-        photoMode={photoMode}
-      />
+      {!arActive && (
+        <PostProcessing
+          quality={quality}
+          lightStateRef={lightStateRef}
+          holdTargetRef={holdTargetRef}
+          introActiveRef={introActiveRef}
+          introPoseRef={introPoseRef}
+          photoMode={photoMode}
+        />
+      )}
+
+      {arRequested && (
+        <Suspense fallback={null}>
+          <LazyArSessionController
+            wind={wind}
+            plantedLilies={plantedLilies}
+            overlayRoot={arOverlayRoot}
+            onSessionStateChange={onArSessionStateChange}
+            onPlacedChange={onArPlacedChange}
+            onExit={onExitAr}
+            recenterSignal={arRecenterSignal}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
@@ -497,6 +531,13 @@ interface GardenSceneProps {
   onContextLost: () => void;
   onProgress?: (progress: number, active: boolean) => void;
   onSceneReady?: () => void;
+  arRequested: boolean;
+  arActive: boolean;
+  arOverlayRoot: HTMLElement | null;
+  arRecenterSignal: number;
+  onArSessionStateChange: (active: boolean) => void;
+  onArPlacedChange: (placed: boolean) => void;
+  onExitAr: (message?: string) => void;
 }
 
 export const GardenScene: React.FC<GardenSceneProps> = ({
@@ -530,6 +571,13 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   onContextLost,
   onProgress,
   onSceneReady,
+  arRequested,
+  arActive,
+  arOverlayRoot,
+  arRecenterSignal,
+  onArSessionStateChange,
+  onArPlacedChange,
+  onExitAr,
 }) => {
   const [quality, setQuality] = useState<QualityTier>(() => detectQualityTier());
   const wind = useMemo(() => new WindSystem(), []);
@@ -574,6 +622,7 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
     <Canvas
       shadows={{ type: quality.shadowType }}
       gl={{
+        alpha: true,
         antialias: quality.antialias,
         toneMapping: THREE.AgXToneMapping,
         toneMappingExposure: 0.88,
@@ -622,6 +671,13 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
         onGust={handleGust}
         onDiscover={onDiscover}
         onReady={onSceneReady}
+        arRequested={arRequested}
+        arActive={arActive}
+        arOverlayRoot={arOverlayRoot}
+        arRecenterSignal={arRecenterSignal}
+        onArSessionStateChange={onArSessionStateChange}
+        onArPlacedChange={onArPlacedChange}
+        onExitAr={onExitAr}
       />
     </Canvas>
   );

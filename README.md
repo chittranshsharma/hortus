@@ -11,4 +11,10 @@ A quiet, interactive 3D English cottage garden built with React, TypeScript, Vit
 ## Development
 Run `npm install`, then `npm run dev`. The local preview serves strictly on `http://127.0.0.1:5174`. Run `npm run build` for TypeScript checking (`tsc --noEmit`) and the production Vite bundle.
 
+### Tabletop AR Testing (Android Chrome)
+WebXR `immersive-ar` requires a secure HTTPS context over LAN.
+1. Run `npm run dev:https` (`vite --mode https --host --port 5174 --strictPort`).
+2. Open the printed LAN URL (`https://<your-local-ip>:5174`) in Chrome on an ARCore-supported Android device and accept the local development certificate.
+3. Tap **View on my table**, scan a well-lit surface until the ring appears, and tap to place the 30 cm miniature garden. Pinch to scale/rotate or tap elsewhere on the table to move it.
+
 Edit `MESSAGE` or `SITE_NAME` in [`src/config.ts`](src/config.ts) to personalize the folded note and title.

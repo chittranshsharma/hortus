@@ -35,6 +35,7 @@ const LazyGardenScene = React.lazy(() => import('./garden3d/GardenScene'));
 const LazyNoteDialog = React.lazy(() => import('./components/NoteDialog'));
 const LazyBreathPill = React.lazy(() => import('./features/breath/BreathPill'));
 const LazyHandPill = React.lazy(() => import('./features/hand/HandPill'));
+const LazyArOverlayHud = React.lazy(() => import('./features/ar/ArOverlayHud'));
 
 function checkWebGL(): boolean {
   try {
@@ -94,6 +95,11 @@ const App: React.FC = () => {
   });
   const [breathEnabled, setBreathEnabled] = useState<boolean>(false);
   const [handEnabled, setHandEnabled] = useState<boolean>(false);
+  const [arRequested, setArRequested] = useState<boolean>(false);
+  const [arActive, setArActive] = useState<boolean>(false);
+  const [arPlaced, setArPlaced] = useState<boolean>(false);
+  const [arRecenterSignal, setArRecenterSignal] = useState<number>(0);
+  const [arOverlayEl, setArOverlayEl] = useState<HTMLDivElement | null>(null);
   const statsRef = useRef<DevStats>({
     fps: 60,
     frameMs: 16.6,
@@ -431,6 +437,22 @@ const App: React.FC = () => {
     },
     [handleDiscover]
   );
+  const handleStartAr = useCallback(() => {
+    setPhotoMode(false);
+    setArRequested(true);
+  }, []);
+  const handleExitAr = useCallback(
+    (errMsg?: string) => {
+      setArRequested(false);
+      setArActive(false);
+      setArPlaced(false);
+      if (errMsg) handleDiscover(errMsg);
+    },
+    [handleDiscover]
+  );
+  const handleRecenterAr = useCallback(() => {
+    setArRecenterSignal((n) => n + 1);
+  }, []);
   const handleOpenNote = useCallback(() => setNoteOpen(true), []);
   const handleCloseNote = useCallback(() => setNoteOpen(false), []);
 
@@ -478,6 +500,13 @@ const App: React.FC = () => {
               onContextLost={handleContextLost}
               onProgress={handleProgress}
               onSceneReady={handleSceneReady}
+              arRequested={arRequested}
+              arActive={arActive}
+              arOverlayRoot={arOverlayEl}
+              arRecenterSignal={arRecenterSignal}
+              onArSessionStateChange={setArActive}
+              onArPlacedChange={setArPlaced}
+              onExitAr={handleExitAr}
             />
           </Suspense>
         </ErrorBoundary>
@@ -515,7 +544,22 @@ const App: React.FC = () => {
         </FeatureErrorBoundary>
       )}
 
-      <GardenOverlay
+      <div ref={setArOverlayEl} className="ar-overlay-root">
+        {arRequested && (
+          <FeatureErrorBoundary name="Tabletop AR" onFailure={handleExitAr}>
+            <Suspense fallback={null}>
+              <LazyArOverlayHud
+                placed={arPlaced}
+                onRecenter={handleRecenterAr}
+                onExit={() => handleExitAr()}
+              />
+            </Suspense>
+          </FeatureErrorBoundary>
+        )}
+      </div>
+
+      {!arActive && (
+        <GardenOverlay
         preset={preset}
         toolMode={toolMode}
         toyMode={toyMode}
@@ -526,6 +570,7 @@ const App: React.FC = () => {
         breathEnabled={breathEnabled}
         handSupported={featureFlags.handSupported}
         handEnabled={handEnabled}
+        arSupported={featureFlags.arSupported}
         paused={paused}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
@@ -545,6 +590,7 @@ const App: React.FC = () => {
         onResetProps={handleResetProps}
         onToggleBreath={handleToggleBreath}
         onToggleHand={handleToggleHand}
+        onStartAr={handleStartAr}
         onTogglePause={handleTogglePause}
         onSendBreeze={handleSendBreeze}
         onWaterGarden={handleWaterGarden}
@@ -555,7 +601,8 @@ const App: React.FC = () => {
         onSkipIntro={handleSkipIntro}
         onReplayIntro={handleReplayIntro}
         onOpenNote={handleOpenNote}
-      />
+        />
+      )}
 
       {noteOpen && (
         <Suspense fallback={null}>
