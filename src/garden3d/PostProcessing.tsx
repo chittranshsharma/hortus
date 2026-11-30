@@ -12,11 +12,14 @@ import {
 } from '@react-three/postprocessing';
 import { BlendFunction } from 'postprocessing';
 import type { InterpolatedLightState, QualityTier } from './types';
+import type { IntroPoseState } from './CinematicIntro';
 
 interface Props {
   quality: QualityTier;
   lightStateRef: React.MutableRefObject<InterpolatedLightState>;
   holdTargetRef: React.MutableRefObject<THREE.Vector3 | null>;
+  introActiveRef?: React.MutableRefObject<boolean>;
+  introPoseRef?: React.MutableRefObject<IntroPoseState>;
   photoMode: boolean;
 }
 
@@ -24,9 +27,10 @@ export function PostProcessing({
   quality,
   lightStateRef,
   holdTargetRef,
+  introActiveRef,
+  introPoseRef,
   photoMode,
 }: Props) {
-  // Refs allow smooth parameter updates inside useFrame without rebuilding EffectComposer passes
   const bloomRef = useRef<{ intensity: number } | null>(null);
   const dofRef = useRef<{ bokehScale: number; target?: THREE.Vector3 } | null>(null);
   const hueRef = useRef<{ hue: number } | null>(null);
@@ -35,6 +39,7 @@ export function PostProcessing({
   useFrame(() => {
     const night = lightStateRef.current.nightFactor;
     const holding = holdTargetRef.current !== null;
+    const introActive = Boolean(introActiveRef?.current);
 
     if (bloomRef.current) {
       bloomRef.current.intensity = 0.24 + night * 0.22;
@@ -46,10 +51,15 @@ export function PostProcessing({
       vignetteRef.current.darkness = 0.3 + night * 0.2;
     }
     if (dofRef.current) {
-      const goalBokeh = holding ? 2.9 : photoMode ? 1.5 : 0.4;
-      dofRef.current.bokehScale += (goalBokeh - dofRef.current.bokehScale) * 0.14;
-      if (holdTargetRef.current) {
-        dofRef.current.target = holdTargetRef.current;
+      if (introActive && introPoseRef) {
+        dofRef.current.bokehScale = introPoseRef.current.dofBokeh;
+        dofRef.current.target = introPoseRef.current.dofTarget;
+      } else {
+        const goalBokeh = holding ? 2.9 : photoMode ? 1.4 : 0.0;
+        dofRef.current.bokehScale += (goalBokeh - dofRef.current.bokehScale) * 0.14;
+        if (holdTargetRef.current) {
+          dofRef.current.target = holdTargetRef.current;
+        }
       }
     }
   });
@@ -75,9 +85,9 @@ export function PostProcessing({
       {quality.dof ? (
         <DepthOfField
           ref={dofRef as never}
-          focusDistance={0.04}
+          focusDistance={0.032}
           focalLength={0.032}
-          bokehScale={0.4}
+          bokehScale={0}
         />
       ) : (
         <></>

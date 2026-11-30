@@ -10,6 +10,8 @@ interface GardenOverlayProps {
   rainEnabled: boolean;
   photoMode: boolean;
   roamed: boolean;
+  introPlaying: boolean;
+  introUiRevealed: boolean;
   hintVisible: boolean;
   discoveryText: string | null;
   showNote: boolean;
@@ -24,6 +26,8 @@ interface GardenOverlayProps {
   onTogglePhotoMode: () => void;
   onSavePhoto: () => void;
   onResetView: () => void;
+  onSkipIntro: () => void;
+  onReplayIntro: () => void;
   onOpenNote: () => void;
 }
 
@@ -35,6 +39,8 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     rainEnabled,
     photoMode,
     roamed,
+    introPlaying,
+    introUiRevealed,
     hintVisible,
     discoveryText,
     showNote,
@@ -49,16 +55,34 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onTogglePhotoMode,
     onSavePhoto,
     onResetView,
+    onSkipIntro,
+    onReplayIntro,
     onOpenNote,
   }) {
     const activePreset = TIME_PRESETS.find((p) => p.id === preset) ?? TIME_PRESETS[1];
+    const showChrome = !introPlaying || introUiRevealed;
 
     return (
       <div
-        className={`ui-layer${ready ? ' is-ready' : ''}${photoMode ? ' is-photo-mode' : ''}`}
+        className={`ui-layer${ready ? ' is-ready' : ''}${photoMode ? ' is-photo-mode' : ''}${
+          showChrome ? ' is-chrome-visible' : ' is-chrome-hidden'
+        }`}
         aria-hidden={!ready}
       >
-        {!photoMode && (
+        {introPlaying && (
+          <div className="intro-skip-wrap">
+            <button
+              type="button"
+              className="ctrl-btn"
+              onClick={onSkipIntro}
+              aria-label="Skip cinematic intro"
+            >
+              Skip intro
+            </button>
+          </div>
+        )}
+
+        {!photoMode && showChrome && (
           <>
             <header className="ui-header">
               <span className="wordmark">{SITE_NAME}</span>
@@ -100,7 +124,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               Exit photo mode
             </button>
           </div>
-        ) : (
+        ) : showChrome ? (
           <footer className="ui-footer">
             <div className="dock-group" role="group" aria-label="Garden tools">
               <button
@@ -183,6 +207,14 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               <button
                 type="button"
                 className="ctrl-btn"
+                onClick={onReplayIntro}
+                aria-label="Replay the cinematic garden intro"
+              >
+                Replay intro
+              </button>
+              <button
+                type="button"
+                className="ctrl-btn"
                 onClick={onTogglePhotoMode}
                 aria-label="Enter photo mode"
               >
@@ -207,9 +239,9 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
               </button>
             </div>
           </footer>
-        )}
+        ) : null}
 
-        {showNote && !noteOpen && !photoMode && (
+        {showNote && !noteOpen && !photoMode && showChrome && (
           <button
             type="button"
             className="folded-note"

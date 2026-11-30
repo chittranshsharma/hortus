@@ -41,7 +41,7 @@ function buildTier(label: QualityTier['label'], rawDpr: number): QualityTier {
         shadowMapSize: 1024,
         shadowType: THREE.PCFShadowMap,
         postProcessing: true,
-        dof: false,
+        dof: true,
         bloom: true,
         antialias: true,
         maxPlantedLilies: 12,

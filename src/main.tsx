@@ -39,6 +39,9 @@ const App: React.FC = () => {
   const [photoMode, setPhotoMode] = useState<boolean>(false);
   const [roamed, setRoamed] = useState<boolean>(false);
   const [resetSignal, setResetSignal] = useState<number>(0);
+  const [introPlaying, setIntroPlaying] = useState<boolean>(false);
+  const [introUiRevealed, setIntroUiRevealed] = useState<boolean>(false);
+  const initialIntroStartedRef = useRef<boolean>(false);
   const [devStatsOpen, setDevStatsOpen] = useState<boolean>(false);
   const [bloomedLilies, setBloomedLilies] = useState<Set<number>>(() => new Set());
   const [discoveries, setDiscoveries] = useState<number>(0);
@@ -104,14 +107,27 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (loading) return;
-    const id = window.setTimeout(() => setHintVisible(false), 7500);
+    if (!initialIntroStartedRef.current) {
+      initialIntroStartedRef.current = true;
+      if (!reduced && webglOk) {
+        setIntroUiRevealed(false);
+        setIntroPlaying(true);
+      } else {
+        setIntroUiRevealed(true);
+        setIntroPlaying(false);
+      }
+    }
+    const id = window.setTimeout(() => setHintVisible(false), 12000);
     return () => clearTimeout(id);
-  }, [loading]);
+  }, [loading, reduced, webglOk]);
 
-  // Global keyboard shortcuts: Escape (exit photo mode), Backtick / F3 (toggle dev stats)
+  // Global keyboard shortcuts: Escape (skip intro / exit photo mode), Backtick / F3 (dev stats)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && photoMode) {
+      if (e.key === 'Escape' && introPlaying) {
+        setIntroPlaying(false);
+        setIntroUiRevealed(true);
+      } else if (e.key === 'Escape' && photoMode) {
         setPhotoMode(false);
       } else if (e.key === '`' || e.key === '~' || e.key === 'F3') {
         e.preventDefault();
@@ -120,7 +136,7 @@ const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [photoMode]);
+  }, [photoMode, introPlaying]);
 
   useEffect(() => {
     return () => {
@@ -221,6 +237,29 @@ const App: React.FC = () => {
     setRoamed(false);
   }, []);
 
+  const handleIntroRevealUi = useCallback(() => {
+    setIntroUiRevealed(true);
+  }, []);
+
+  const handleIntroFinish = useCallback(() => {
+    setIntroPlaying(false);
+    setIntroUiRevealed(true);
+  }, []);
+
+  const handleSkipIntro = useCallback(() => {
+    setIntroPlaying(false);
+    setIntroUiRevealed(true);
+  }, []);
+
+  const handleReplayIntro = useCallback(() => {
+    if (reduced) return;
+    setPhotoMode(false);
+    setNoteOpen(false);
+    setRoamed(false);
+    setIntroUiRevealed(false);
+    setIntroPlaying(true);
+  }, [reduced]);
+
   const handleTogglePause = useCallback(() => setPaused((p) => !p), []);
   const handleOpenNote = useCallback(() => setNoteOpen(true), []);
   const handleCloseNote = useCallback(() => setNoteOpen(false), []);
@@ -229,6 +268,11 @@ const App: React.FC = () => {
     <div
       className={`garden-root${reduced ? ' reduced-motion' : ''}`}
       style={{ touchAction: 'none' }}
+      onPointerDown={(e) => {
+        if (introPlaying && !(e.target as HTMLElement).closest('button')) {
+          handleSkipIntro();
+        }
+      }}
     >
       {webglOk ? (
         <ErrorBoundary fallback={<FallbackGarden />}>
@@ -238,6 +282,9 @@ const App: React.FC = () => {
               toyMode={toyMode}
               paused={paused || reduced}
               reducedMotion={reduced}
+              introPlaying={introPlaying}
+              onIntroRevealUi={handleIntroRevealUi}
+              onIntroFinish={handleIntroFinish}
               wateringPulse={wateringPulse}
               rainEnabled={rainEnabled}
               photoMode={photoMode}
@@ -270,6 +317,8 @@ const App: React.FC = () => {
         rainEnabled={rainEnabled}
         photoMode={photoMode}
         roamed={roamed}
+        introPlaying={introPlaying}
+        introUiRevealed={introUiRevealed}
         hintVisible={hintVisible}
         discoveryText={discoveryText}
         showNote={showNote}
@@ -284,6 +333,8 @@ const App: React.FC = () => {
         onTogglePhotoMode={handleTogglePhotoMode}
         onSavePhoto={handleSavePhoto}
         onResetView={handleResetView}
+        onSkipIntro={handleSkipIntro}
+        onReplayIntro={handleReplayIntro}
         onOpenNote={handleOpenNote}
       />
 

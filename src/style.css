@@ -114,11 +114,29 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.45s ease;
+  transition: opacity 0.65s ease;
   z-index: 10;
 }
 .ui-layer.is-ready { opacity: 1; }
 .ui-layer:not(.is-ready) * { pointer-events: none !important; }
+.ui-layer.is-chrome-hidden .ui-header,
+.ui-layer.is-chrome-hidden .ui-intro,
+.ui-layer.is-chrome-hidden .ui-footer {
+  opacity: 0;
+  pointer-events: none;
+}
+.ui-header,
+.ui-intro,
+.ui-footer {
+  transition: opacity 0.85s ease;
+}
+.intro-skip-wrap {
+  position: absolute;
+  bottom: 24px;
+  right: clamp(18px, 3vw, 38px);
+  z-index: 15;
+  pointer-events: auto;
+}
 
 .ui-header,
 .ui-intro,

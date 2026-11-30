@@ -26,6 +26,10 @@ import {
 import { WeatherAndWater } from './WeatherAndWater';
 import { CameraController, WindInteraction } from './Interactions';
 import { PostProcessing } from './PostProcessing';
+import {
+  CinematicIntro,
+  createInitialIntroPose,
+} from './CinematicIntro';
 import { getTerrainHeight } from './terrainHeight';
 import {
   createSharedInputChannel,
@@ -45,6 +49,9 @@ function SceneInner({
   toyMode,
   paused,
   reducedMotion,
+  introPlaying,
+  onIntroRevealUi,
+  onIntroFinish,
   quality,
   onQualityChange,
   wateringPulse,
@@ -65,6 +72,9 @@ function SceneInner({
   toyMode: ToyMode;
   paused: boolean;
   reducedMotion: boolean;
+  introPlaying: boolean;
+  onIntroRevealUi: () => void;
+  onIntroFinish: () => void;
   quality: QualityTier;
   onQualityChange: (next: QualityTier) => void;
   wateringPulse: number;
@@ -113,12 +123,8 @@ function SceneInner({
   const butterflyPosRef = useRef(new THREE.Vector3(0.45, 1.38, 0.35));
   const beePosRef = useRef(new THREE.Vector3(0.2, 1.05, 0.6));
   const holdTargetRef = useRef<THREE.Vector3 | null>(null);
-  const introActiveRef = useRef(false);
-  const introPoseRef = useRef({
-    pos: new THREE.Vector3(0.45, 1.2, 2.8),
-    target: new THREE.Vector3(0.45, 0.86, -0.35),
-    handOffReady: false,
-  });
+  const introActiveRef = useRef(introPlaying);
+  const introPoseRef = useRef(createInitialIntroPose());
   const wetnessRef = useRef(0);
   const toyStateRef = useRef(createInitialToyState());
   const bloomValuesRef = useRef<number[]>(LILY_PLACEMENTS.map((l) => l.initialBloom));
@@ -215,6 +221,15 @@ function SceneInner({
 
   return (
     <>
+      <CinematicIntro
+        wind={wind}
+        active={introPlaying}
+        paused={paused}
+        introActiveRef={introActiveRef}
+        introPoseRef={introPoseRef}
+        onRevealUi={onIntroRevealUi}
+        onFinish={onIntroFinish}
+      />
       <CameraController
         paused={paused}
         reducedMotion={reducedMotion}
@@ -330,6 +345,8 @@ function SceneInner({
         quality={quality}
         lightStateRef={lightStateRef}
         holdTargetRef={holdTargetRef}
+        introActiveRef={introActiveRef}
+        introPoseRef={introPoseRef}
         photoMode={photoMode}
       />
     </>
@@ -341,6 +358,9 @@ interface GardenSceneProps {
   toyMode: ToyMode;
   paused: boolean;
   reducedMotion: boolean;
+  introPlaying: boolean;
+  onIntroRevealUi: () => void;
+  onIntroFinish: () => void;
   wateringPulse: number;
   rainEnabled: boolean;
   photoMode: boolean;
@@ -361,6 +381,9 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   toyMode,
   paused,
   reducedMotion,
+  introPlaying,
+  onIntroRevealUi,
+  onIntroFinish,
   wateringPulse,
   rainEnabled,
   photoMode,
@@ -439,6 +462,9 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
         toyMode={toyMode}
         paused={paused}
         reducedMotion={reducedMotion}
+        introPlaying={introPlaying}
+        onIntroRevealUi={onIntroRevealUi}
+        onIntroFinish={onIntroFinish}
         quality={quality}
         onQualityChange={setQuality}
         wateringPulse={wateringPulse}
