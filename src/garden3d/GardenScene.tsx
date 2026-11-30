@@ -343,6 +343,7 @@ function SceneInner({
         uNightFactor={uNightFactor}
         wetnessRef={wetnessRef}
         pointerRef={pointerRef}
+        inputChannelRef={inputChannelRef}
         bloomValuesRef={bloomValuesRef}
         onAnyBloom={onLilyBloom}
         onHoldFocus={handleHoldFocus}
@@ -484,6 +485,7 @@ interface GardenSceneProps {
   resetPropsSignal: number;
   onPropStateChange?: (anyTipped: boolean) => void;
   onRoamChange?: (roamed: boolean) => void;
+  inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   statsRef: React.MutableRefObject<DevStats>;
   onGust: (normX: number, strength: number) => void;
   onLilyBloom: (id: number) => void;
@@ -516,6 +518,7 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
   resetPropsSignal,
   onPropStateChange,
   onRoamChange,
+  inputChannelRef: externalInputChannelRef,
   statsRef,
   onGust,
   onLilyBloom,
@@ -527,7 +530,8 @@ export const GardenScene: React.FC<GardenSceneProps> = ({
 }) => {
   const [quality, setQuality] = useState<QualityTier>(() => detectQualityTier());
   const wind = useMemo(() => new WindSystem(), []);
-  const inputChannelRef = useRef<SharedInputChannel>(createSharedInputChannel());
+  const fallbackInputChannelRef = useRef<SharedInputChannel>(createSharedInputChannel());
+  const inputChannelRef = externalInputChannelRef ?? fallbackInputChannelRef;
 
   useEffect(() => {
     if (!onProgress) return;

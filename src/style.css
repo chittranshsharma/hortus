@@ -381,6 +381,79 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 }
 .letter-text { margin: 0; }
 
+/* Optional hardware sensor pills (Mic breath & Hand camera) */
+.sensor-pill {
+  position: fixed;
+  top: 60px;
+  right: 26px;
+  z-index: 25;
+  min-width: 215px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: rgba(16, 26, 12, 0.72);
+  border: 1px solid rgba(255, 248, 224, 0.24);
+  backdrop-filter: blur(10px);
+  color: #f6f0dc;
+  font: 400 12px/1.35 'DM Sans', sans-serif;
+  pointer-events: auto;
+  box-shadow: 0 10px 28px rgba(8, 14, 6, 0.35);
+}
+.sensor-pill-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+  margin-bottom: 7px;
+}
+.sensor-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8cc98a;
+  flex-shrink: 0;
+}
+.sensor-dot.is-live {
+  box-shadow: 0 0 8px #a5e69e;
+}
+.breath-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 7px;
+}
+.breath-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.breath-bar-label {
+  width: 44px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+.breath-bar-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 248, 224, 0.14);
+  overflow: hidden;
+}
+.breath-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 75ms linear;
+}
+.breath-bar-fill.is-wind {
+  background: #b9e4b2;
+}
+.breath-bar-fill.is-hum {
+  background: #ffd98a;
+}
+.sensor-privacy {
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .folded-note { animation: none; }
   .hint { transition: none; }
@@ -415,4 +488,5 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   .ctrl-btn { font-size: 12px; padding: 7px 11px; }
   .folded-note { right: 8%; bottom: 36%; }
   .dev-stats { top: 54px; left: 16px; gap: 8px; font-size: 10.5px; }
+  .sensor-pill { top: 52px; right: 14px; min-width: 190px; padding: 8px 11px; }
 }

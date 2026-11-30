@@ -3,6 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { MESSAGE, SITE_NAME, type TimePresetId } from './config';
 import type { DevStats, ToolMode, ToyMode } from './garden3d/types';
 import {
+  createSharedInputChannel,
+  type SharedInputChannel,
+} from './garden3d/InputIntents';
+import {
+  probeFeatureCapabilities,
+  type FeatureFlagsState,
+} from './features/FeatureRegistry';
+import { FeatureErrorBoundary } from './features/FeatureErrorBoundary';
+import {
   loadHortusState,
   saveHortusState,
   type SavedLantern,
@@ -24,6 +33,7 @@ import './style.css';
 
 const LazyGardenScene = React.lazy(() => import('./garden3d/GardenScene'));
 const LazyNoteDialog = React.lazy(() => import('./components/NoteDialog'));
+const LazyBreathPill = React.lazy(() => import('./features/breath/BreathPill'));
 
 function checkWebGL(): boolean {
   try {
@@ -74,6 +84,14 @@ const App: React.FC = () => {
     matchMedia('(prefers-reduced-motion: reduce)').matches
   );
   const discoveryTimerRef = useRef<number | null>(null);
+  const inputChannelRef = useRef<SharedInputChannel>(createSharedInputChannel());
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlagsState>({
+    breathSupported: false,
+    handSupported: false,
+    arSupported: false,
+    webgpuSupported: false,
+  });
+  const [breathEnabled, setBreathEnabled] = useState<boolean>(false);
   const statsRef = useRef<DevStats>({
     fps: 60,
     frameMs: 16.6,
@@ -85,6 +103,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     document.title = SITE_NAME;
+    void probeFeatureCapabilities().then(setFeatureFlags);
   }, []);
 
   useEffect(() => {
@@ -378,6 +397,22 @@ const App: React.FC = () => {
   }, [reduced]);
 
   const handleTogglePause = useCallback(() => setPaused((p) => !p), []);
+  const handleToggleBreath = useCallback(() => {
+    setBreathEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        handleDiscover('Blow gently into your microphone for wind, or hum softly to warm the glow.');
+      }
+      return next;
+    });
+  }, [handleDiscover]);
+  const handleDisableBreath = useCallback(
+    (errMsg?: string) => {
+      setBreathEnabled(false);
+      if (errMsg) handleDiscover(errMsg);
+    },
+    [handleDiscover]
+  );
   const handleOpenNote = useCallback(() => setNoteOpen(true), []);
   const handleCloseNote = useCallback(() => setNoteOpen(false), []);
 
@@ -416,6 +451,7 @@ const App: React.FC = () => {
               resetPropsSignal={resetPropsSignal}
               onPropStateChange={setAnyPropsTipped}
               onRoamChange={setRoamed}
+              inputChannelRef={inputChannelRef}
               statsRef={statsRef}
               onGust={handleGust}
               onLilyBloom={handleLilyBloom}
@@ -435,6 +471,19 @@ const App: React.FC = () => {
 
       <DevStatsOverlay statsRef={statsRef} visible={devStatsOpen} />
 
+      {breathEnabled && !photoMode && (
+        <FeatureErrorBoundary name="Mic wind" onFailure={handleDisableBreath}>
+          <Suspense fallback={null}>
+            <LazyBreathPill
+              active={breathEnabled}
+              paused={paused || reduced}
+              inputChannelRef={inputChannelRef}
+              onDisable={handleDisableBreath}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
+      )}
+
       <GardenOverlay
         preset={preset}
         toolMode={toolMode}
@@ -442,6 +491,8 @@ const App: React.FC = () => {
         plantedCount={plantedLilies.length}
         lanternCount={lanterns.length}
         anyPropsTipped={anyPropsTipped}
+        breathSupported={featureFlags.breathSupported}
+        breathEnabled={breathEnabled}
         paused={paused}
         rainEnabled={rainEnabled}
         photoMode={photoMode}
@@ -459,6 +510,7 @@ const App: React.FC = () => {
         onClearPlanted={handleClearPlanted}
         onClearLanterns={handleClearLanterns}
         onResetProps={handleResetProps}
+        onToggleBreath={handleToggleBreath}
         onTogglePause={handleTogglePause}
         onSendBreeze={handleSendBreeze}
         onWaterGarden={handleWaterGarden}

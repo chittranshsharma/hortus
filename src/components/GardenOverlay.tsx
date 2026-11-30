@@ -9,6 +9,8 @@ interface GardenOverlayProps {
   plantedCount: number;
   lanternCount: number;
   anyPropsTipped: boolean;
+  breathSupported: boolean;
+  breathEnabled: boolean;
   paused: boolean;
   rainEnabled: boolean;
   photoMode: boolean;
@@ -26,6 +28,7 @@ interface GardenOverlayProps {
   onClearPlanted: () => void;
   onClearLanterns: () => void;
   onResetProps: () => void;
+  onToggleBreath: () => void;
   onTogglePause: () => void;
   onSendBreeze: () => void;
   onWaterGarden: () => void;
@@ -46,6 +49,8 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     plantedCount,
     lanternCount,
     anyPropsTipped,
+    breathSupported,
+    breathEnabled,
     paused,
     rainEnabled,
     photoMode,
@@ -63,6 +68,7 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
     onClearPlanted,
     onClearLanterns,
     onResetProps,
+    onToggleBreath,
     onTogglePause,
     onSendBreeze,
     onWaterGarden,
@@ -279,6 +285,17 @@ export const GardenOverlay: React.FC<GardenOverlayProps> = React.memo(
             </div>
 
             <div className="dock-group" role="group" aria-label="Garden experience">
+              {breathSupported && (
+                <button
+                  type="button"
+                  className={`ctrl-btn${breathEnabled ? ' is-active' : ''}`}
+                  onClick={onToggleBreath}
+                  aria-pressed={breathEnabled}
+                  aria-label={breathEnabled ? 'Stop microphone breath wind' : 'Blow wind with microphone'}
+                >
+                  Blow wind
+                </button>
+              )}
               {roamed && (
                 <button
                   type="button"

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { WindSystem } from './WindSystem';
 import { getTerrainHeight } from './terrainHeight';
+import type { SharedInputChannel } from './InputIntents';
 import type { InterpolatedLightState, PointerTelemetry } from './types';
 
 export interface LilyPlacement {
@@ -551,6 +552,7 @@ export function LilyGardenBed({
   uNightFactor,
   wetnessRef,
   pointerRef,
+  inputChannelRef,
   bloomValuesRef,
   onAnyBloom,
   onHoldFocus,
@@ -561,6 +563,7 @@ export function LilyGardenBed({
   uNightFactor: { value: number };
   wetnessRef: React.MutableRefObject<number>;
   pointerRef: React.MutableRefObject<PointerTelemetry>;
+  inputChannelRef?: React.MutableRefObject<SharedInputChannel>;
   bloomValuesRef: React.MutableRefObject<number[]>;
   onAnyBloom: (id: number) => void;
   onHoldFocus: (target: THREE.Vector3 | null) => void;
@@ -601,6 +604,7 @@ export function LilyGardenBed({
   }, [gl]);
 
   const timeUniform = wind.uWindTime;
+  const uHumGlow = useMemo(() => ({ value: 0 }), []);
 
   const parts = useMemo<SharedLilyParts>(() => {
     const makePetalMat = (isInner: boolean) => {
@@ -622,6 +626,7 @@ export function LilyGardenBed({
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uWindTime = timeUniform;
         shader.uniforms.uNightFactor = uNightFactor;
+        shader.uniforms.uHumGlow = uHumGlow;
         shader.vertexShader = shader.vertexShader
           .replace(
             '#include <common>',
@@ -644,6 +649,7 @@ export function LilyGardenBed({
             /* glsl */ `
             #include <common>
             uniform float uNightFactor;
+            uniform float uHumGlow;
             `
           )
           .replace(
@@ -656,6 +662,7 @@ export function LilyGardenBed({
             vec3 dayGlow = vec3(0.26, 0.23, 0.13) * (rim * 0.85 + sss * 0.45);
             vec3 moonGlow = vec3(0.22, 0.27, 0.36) * (rim * 1.15 + 0.24);
             gl_FragColor.rgb += mix(dayGlow, moonGlow, clamp(uNightFactor, 0.0, 1.0));
+            gl_FragColor.rgb += vec3(0.32, 0.28, 0.16) * (rim * 1.25 + 0.16) * uHumGlow;
             #include <dithering_fragment>
             `
           );
@@ -746,6 +753,7 @@ export function LilyGardenBed({
   );
 
   useFrame((_, dt) => {
+    uHumGlow.value += (((inputChannelRef?.current?.humLevel ?? 0)) - uHumGlow.value) * 0.18;
     const mesh = scatterMeshRef.current;
     if (!mesh) return;
     const safeDt = Math.min(dt, 0.05);
